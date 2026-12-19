@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14532d">
+<title>Student Assessment Portal</title>
+<style>
+:root{--bg:#f4f6f8;--surface:#fff;--text:#16202a;--muted:#5a6772;--border:#d8e0e8;--primary:#14532d;--blue:#1d4ed8;--red:#b91c1c;--green:#15803d;--amber:#b45309}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}.container{max-width:1050px;margin:auto;padding:18px 14px 48px}.topbar,.top-actions,.row,.tabs,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:9px}.topbar{justify-content:space-between;margin-bottom:18px}.brand{font-size:clamp(1.15rem,4vw,1.55rem);font-weight:800;margin:0}.top-actions{justify-content:flex-end}.card{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:18px;margin-bottom:15px;box-shadow:0 1px 2px #00000008}.home{max-width:500px;margin:38px auto;text-align:center}.roles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}button,input,select,textarea{font:inherit}button{min-height:42px;border:0;border-radius:8px;padding:10px 15px;font-weight:650;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}.primary{background:var(--primary);color:white}.blue{background:var(--blue);color:white}.secondary{background:#e5e7eb;color:#111827}.danger{background:var(--red);color:white}.large{width:100%;padding:14px}.small{font-size:.88rem;padding:7px 11px}.field{margin-bottom:13px}label{display:block;font-weight:650;margin-bottom:5px}input[type=text],input[type=password],input[type=number],select,textarea{width:100%;padding:10px 11px;border:1px solid var(--border);border-radius:8px;background:white;color:var(--text)}textarea{min-height:210px;resize:vertical}.g2,.g3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.tabs{margin-bottom:15px}.tab{background:#e5e7eb;color:#111827}.tab.active{background:var(--primary);color:white}.pill{display:inline-block;padding:5px 10px;border:1px solid var(--border);border-radius:99px;background:white;font-size:.82rem;font-weight:650}.pill.online{background:#f0fdf4;color:var(--green);border-color:#86efac}.pill.local{background:#fffbeb;color:var(--amber);border-color:#fde68a}.alert{padding:11px 13px;border-radius:8px;margin:10px 0;font-weight:600}.error{background:#fef2f2;color:var(--red);border:1px solid #fecaca}.success{background:#f0fdf4;color:var(--green);border:1px solid #bbf7d0}.info{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}.task{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--border);border-radius:8px;padding:13px;margin:10px 0;background:#fafbfc}.muted,.meta{color:var(--muted);font-size:.9rem}.meta{margin-top:4px}.timer{position:sticky;top:6px;z-index:5;display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;background:#111827;color:white;border-radius:8px;padding:12px 15px;margin-bottom:15px;font-weight:700}.question,.review{border:1px solid var(--border);border-radius:8px;padding:13px;margin:12px 0;background:white}.option{display:flex;gap:9px;align-items:flex-start;border:1px solid #e5e7eb;border-radius:7px;padding:9px;margin-top:7px;cursor:pointer;font-weight:500}.option input{margin-top:5px}.review.correct{background:#f0fdf4;border-color:#86efac}.review.wrong{background:#fef2f2;border-color:#fecaca}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.92rem}td,th{text-align:left;padding:9px;border-bottom:1px solid var(--border);white-space:nowrap}th{background:#f8fafc}.hidden{display:none}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+@media(max-width:700px){.g2,.g3{grid-template-columns:1fr}.roles{grid-template-columns:1fr}.card{padding:14px}.topbar{align-items:flex-start}.top-actions{justify-content:flex-start}}
+</style>
+<!-- Client-side portal with optional Firebase Realtime Database sync. Not production-secure for official examinations until server-side authentication, protected database rules, server-side marking and backups are configured. -->
+</head>
+<body><main class="container" id="app" aria-live="polite"></main>
+<script>
+"use strict";
+
+/*
+ Student Assessment Portal — offline-first preparation build.
+ Local data is stored in this browser only. This build is NOT production-secure:
+ real authentication, server-side answer marking, audit logs and protected cloud
+ rules must be added before official/high-stakes use.
+*/
+
+const DEFAULT_FIREBASE_URL = ""; // Add your Firebase Realtime Database URL using Connect Online.
+const CLASSES = ["SHS 1","SHS 2","SHS 3"];
+const SECTIONS = ["Class Assessment","Home Assessment","Quiz","Project Work"];
+const LEGACY_SECTION_NAMES = {"Classwork":"Class Assessment","Homework":"Home Assessment"};
+const PROGRAMMES = ["General Arts","Home Economics","Visual Arts"];
+const CORE_SUBJECTS = ["General Mathematics","General English","General Science","Social Studies"];
+const PROGRAMME_SUBJECTS = {
+ "General Arts": ["Christian Religious Studies","Government","History","ICT"],
+ "Home Economics": ["Food and Nutrition","Management in Living","Biology","Clothing and Textiles"],
+ "Visual Arts": ["History","Art and Design Studio (ADS)","Art and Design Foundation (ADF)","ICT"]
+};
+const LEVEL_SUBJECTS = ["Physical Education and Health","Intervention English","Intervention Mathematics"];
+function customSubjects(){return Array.isArray(state?.customSubjects)?state.customSubjects:[];}
+function subjectsForProgramme(programme,shsClass="SHS 3"){
+ const base=[...new Set([...CORE_SUBJECTS,...(PROGRAMME_SUBJECTS[programme]||[]),...customSubjects().filter(x=>x.programme===programme).map(x=>x.name)])];
+ if(shsClass!=="SHS 3")base.push(...LEVEL_SUBJECTS);
+ return [...new Set(base)];
+}
+function allSubjects(){return [...new Set([...CORE_SUBJECTS,...Object.values(PROGRAMME_SUBJECTS).flat(),...LEVEL_SUBJECTS,...customSubjects().map(x=>x.name)])];}
+function programmeOptions(selected="General Arts",includeAll=false){return `${includeAll?'<option value="All programmes">All programmes</option>':""}${PROGRAMMES.map(p=>`<option value="${safeText(p)}" ${p===selected?"selected":""}>${safeText(p)}</option>`).join("")}`;}
+function teacherSubjects(user=view.user){return Array.isArray(user?.subjects)?user.subjects.filter(s=>allSubjects().includes(s)):[];}
+function teacherProgrammes(user=view.user){const assigned=teacherSubjects(user),opts=[];for(const p of PROGRAMMES){if(subjectsForProgramme(p,"SHS 1").some(s=>assigned.includes(s)))opts.push(p);}return opts;}
+function teacherSubjectOptions(programme,user=view.user,shsClass="SHS 1"){
+ const assigned=teacherSubjects(user);const allowed=programme==="All programmes"?[...CORE_SUBJECTS,...(shsClass==="SHS 3"?[]:LEVEL_SUBJECTS)]:subjectsForProgramme(programme,shsClass);
+ return allowed.filter(s=>assigned.includes(s));
+}
+function teacherProgrammeSelect(user=view.user,id="task-programme"){const opts=teacherProgrammes(user);return `<select id="${id}">${opts.map((p,i)=>`<option value="${safeText(p)}" ${i===0?"selected":""}>${safeText(p)}</option>`).join("")}</select>`;}
+function teacherSubjectChecks(selected=[]){return `<div class="g2">${allSubjects().map(s=>{const extra=customSubjects().find(x=>x.name===s);return `<label class="task" style="display:flex;align-items:center;gap:10px"><input type="checkbox" name="teacher-subject" value="${safeText(s)}" ${selected.includes(s)?"checked":""} style="width:auto">${safeText(s)}${CORE_SUBJECTS.includes(s)?" · Core":extra?` · ${safeText(extra.programme)}`:""}</label>`}).join("")}</div>`;}
+function customSubjectForm(prefix="teacher-custom"){return `<div class="field" style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px"><strong>Add a subject not listed</strong><p class="muted">Enter the subject name and choose the programme it belongs to. It will be added to your teaching subjects and made available to students in that programme.</p><div class="g2"><div class="field"><label for="${prefix}-name">New subject name</label><input id="${prefix}-name" type="text" maxlength="60" placeholder="e.g. Economics"></div><div class="field"><label for="${prefix}-programme">Programme</label><select id="${prefix}-programme">${programmeOptions("General Arts")}</select></div></div><button class="secondary" type="button" id="${prefix}-add">Add subject</button></div>`;}
+const STORAGE_KEY = "bosec_portal_state_v1";
+const CLOUD_URL_KEY = "bosec_firebase_db_url_v1";
+const ACTIVE_ATTEMPT_KEY = "student_portal_active_attempt_v1";
+const $ = id => document.getElementById(id);
+const memoryStore = {};
+
+function storageGet(k){try{return localStorage.getItem(k)}catch(_){return memoryStore[k]??null}}
+function storageSet(k,v){try{localStorage.setItem(k,v)}catch(_){memoryStore[k]=v}}
+function storageRemove(k){try{localStorage.removeItem(k)}catch(_){delete memoryStore[k]}}
+const ADMIN_USERNAME="AD";
+const ADMIN_PASSWORD="202526"; // Administrator password requested by the portal owner.
+const LEADERSHIP_ROLES={head:"School Head",assistant_head:"Assistant Head Academics",assistant_admin:"Assistant Head Administration",hod:"Head of Department"};
+function isLeadershipRole(role){return Object.prototype.hasOwnProperty.call(LEADERSHIP_ROLES,role);}
+function leadershipRoleLabel(role){return LEADERSHIP_ROLES[role]||"School Leadership";}
+function defaultState(){return {users:{},tasks:[],submissions:[],announcements:[],learningMaterials:[],calendarEvents:[],virtualClasses:[],attendance:[],auditLogs:[],customSubjects:[],promotionHistory:[],publishedSemesters:[],semesterResults:[],meetings:[],staffDocuments:[],settings:{adminCreated:false}}}
+function canonicalSubject(name){return ({"Core Mathematics":"General Mathematics","English Language":"General English","Integrated Science":"General Science","Information Communication Technology":"ICT","Clothing":"Clothing and Textiles"})[name]||name;}
+function normalizeState(raw){
+  if(!raw || typeof raw!=="object") return defaultState();
+  const arr=v=>Array.isArray(v)?v:(v&&typeof v==="object"?Object.values(v):[]);
+  const users=raw.users&&typeof raw.users==="object"?raw.users:{};
+  Object.values(users).forEach(u=>{if(Array.isArray(u?.subjects))u.subjects=[...new Set(u.subjects.map(canonicalSubject))];});
+  const tasks=arr(raw.tasks);tasks.forEach(t=>{if(t?.subject)t.subject=canonicalSubject(t.subject);});
+  const virtualClasses=arr(raw.virtualClasses);virtualClasses.forEach(c=>{if(c?.subject)c.subject=canonicalSubject(c.subject);});
+  return {users,tasks,submissions:arr(raw.submissions),announcements:arr(raw.announcements),learningMaterials:arr(raw.learningMaterials),calendarEvents:arr(raw.calendarEvents),virtualClasses,attendance:arr(raw.attendance),auditLogs:arr(raw.auditLogs),customSubjects:arr(raw.customSubjects),promotionHistory:arr(raw.promotionHistory),publishedSemesters:arr(raw.publishedSemesters),semesterResults:arr(raw.semesterResults),meetings:arr(raw.meetings),staffDocuments:arr(raw.staffDocuments),settings:raw.settings&&typeof raw.settings==="object"?raw.settings:{adminCreated:false}};
+}
+function loadLocal(){try{return normalizeState(JSON.parse(storageGet(STORAGE_KEY)||"null"))}catch(_){return defaultState()}}
+let state=loadLocal();
+let dbUrl=(storageGet(CLOUD_URL_KEY)||DEFAULT_FIREBASE_URL).trim().replace(/\/+$/,"");
+let cloudConnected=false,cloudBusy=false,cloudMessage="",refreshTimer=null,registrationBusy=false;
+const view={
+ screen:"home",role:null,user:null,pending:null,error:"",info:"",
+ teacherTab:"dashboard",studentSection:"Class Assessment",studentSubject:"All Subjects",notice:"",
+ publishError:"",publishSuccess:"",pinError:"",pinSuccess:"",
+ cloudModal:false,cloudInput:dbUrl,attempt:null,result:null,submitting:false
+};
+
+function saveLocal(){storageSet(STORAGE_KEY,JSON.stringify(state))}
+function addAudit(action,details=""){
+ if(!Array.isArray(state.auditLogs))state.auditLogs=[];
+ state.auditLogs.unshift({id:"log_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),at:new Date().toLocaleString(),actor:view.user?.id||"System",action:String(action),details:String(details)});
+ if(state.auditLogs.length>1000)state.auditLogs.length=1000;
+}
+function safeText(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function validPin(v,role){return typeof v==="string" && new RegExp("^"+(role==="student"?"S":"T")+"\\d{7}$").test(v)}
+function normalizeFullName(raw){
+ const parts=String(raw||"").trim().replace(/\s+/g," ").split(" ").filter(Boolean);
+ if(parts.length<2)return {ok:false,error:"Enter your full name (example: Suzanna Donkor)."};
+ const name=parts.map(w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase()).join(" ");
+ return {ok:true,id:name,name};
+}
+function findAccountByName(name){
+ return Object.values(state.users).find(u=>u&&u.role!=="admin"&&String(u.name||"").trim().toLowerCase()===name.trim().toLowerCase());
+}
+function normalizeId(raw,prefix){
+ const parts=String(raw||"").trim().replace(/\s+/g," ").split(" ").filter(Boolean);
+ const nameParts=parts[0]?.toUpperCase()===prefix?parts.slice(1):parts;
+ if(nameParts.length<2)
+  return {ok:false,error:"Enter your full name (example: Kwame Mensah)."};
+ const name=nameParts.map(w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase()).join(" ");
+ return {ok:true,id:prefix+" "+name,name};
+}
+async function persist(){saveLocal();if(dbUrl)await pushCloud();}
+async function cloudRequest(method="GET",body){
+ if(!dbUrl) throw new Error("No database URL configured.");
+ const url=dbUrl+"/bosec_portal.json";
+ const res=await fetch(url,{method,cache:"no-store",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+ if(!res.ok) throw new Error(`Firebase returned HTTP ${res.status}. Check the database URL and security rules.`);
+ return res.status===204?null:res.json();
+}
+async function pullCloud(renderAfter=false){
+ if(!dbUrl)return false;
+ cloudBusy=true;
+ try{
+  const data=await cloudRequest();
+  if(data && typeof data==="object") state=normalizeState(data);
+  saveLocal();cloudConnected=true;cloudMessage="";return true;
+ }catch(err){cloudConnected=false;cloudMessage="Cloud sync failed: "+err.message;return false}
+ finally{cloudBusy=false;if(renderAfter)render()}
+}
+async function pushCloud(){
+ if(!dbUrl)return;
+ cloudBusy=true;
+ try{await cloudRequest("PUT",state);cloudConnected=true;cloudMessage=""}
+ catch(err){cloudConnected=false;cloudMessage="Cloud save failed: "+err.message}
+ finally{cloudBusy=false}
+}
+async function connectCloud(url){
+ const clean=String(url||"").trim().replace(/\/+$/,"");
+ if(!/^https:\/\/.+\.firebaseio\.com$/.test(clean) && !/^https:\/\/.+\.[a-z0-9-]+\.firebasedatabase\.app$/.test(clean)) throw new Error("Enter your Firebase Realtime Database URL (https://...firebasedatabase.app or https://...firebaseio.com).");
+ dbUrl=clean;storageSet(CLOUD_URL_KEY,dbUrl);
+ const remote=await cloudRequest("GET");
+ if(remote && typeof remote==="object"){
+  if(confirm("An online database already contains data. Press OK to load online data onto this device, or Cancel to replace online data with this device's data.")){state=normalizeState(remote);saveLocal()}else{await cloudRequest("PUT",state)}
+ }else{await cloudRequest("PUT",state)}
+ cloudConnected=true;cloudMessage="";startCloudPolling();render();
+}
+function startCloudPolling(){
+ stopCloudPolling();
+ if(dbUrl) refreshTimer=setInterval(async()=>{
+  if(document.hidden || view.attempt || view.submitting || registrationBusy)return;
+  await pullCloud(false);
+  if(view.screen==="student" || view.screen==="teacher")render();
+ },20000);
+}
+function stopCloudPolling(){if(refreshTimer)clearInterval(refreshTimer);refreshTimer=null}
+
+function parseQuestions(input){
+ const lines=String(input||"").replace(/\r/g,"").split("\n").map(x=>x.trim()).filter(Boolean);
+ if(!lines.length)return {ok:false,error:"Paste questions into the Questions box."};
+ const qs=[];let cur=null;
+ const qre=/^(?:(?:question\s*)?\d+\s*[).:\-]\s*|q\s*\d+\s*[).:\-]\s*)(.*)$/i;
+ const ore=/^[([]?([A-D])[\]).:\-]\s*(.+)$/i;
+ for(const line of lines){
+  const om=line.match(ore);
+  if(om && cur){const k=om[1].toUpperCase();if(cur.options[k])return {ok:false,error:`Duplicate option ${k} in question ${qs.length+1}.`};cur.options[k]=om[2].trim();continue}
+  const qm=line.match(qre);
+  if(qm){if(cur)qs.push(cur);cur={text:qm[1].trim(),options:{}};continue}
+  if(!cur || Object.keys(cur.options).length){if(cur)qs.push(cur);cur={text:line,options:{}}}
+  else cur.text+=" "+line;
+ }
+ if(cur)qs.push(cur);
+ for(let i=0;i<qs.length;i++){
+  if(!qs[i].text)return {ok:false,error:`Question ${i+1} has no question text.`};
+  const missing=["A","B","C","D"].filter(k=>!qs[i].options[k]);
+  if(missing.length)return {ok:false,error:`Question ${i+1} is missing option(s): ${missing.join(", ")}.`};
+ }
+ return {ok:true,questions:qs};
+}
+function parseKeys(input,count){
+ const raw=String(input||"").trim();if(!raw)return {ok:false,error:"Paste answer keys into the Answer Keys box."};
+ const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),keys=[];
+ const numbered=lines.some(x=>/^\d+\s*[).:\-]/.test(x));
+ if(numbered){
+  const seen=new Set();
+  for(const line of lines){
+   const m=line.match(/^(\d+)\s*[).:\-]\s*([A-D])$/i);
+   if(!m)return {ok:false,error:`Invalid answer-key line: "${line}". Use one line per question, e.g. 1. A`};
+   const n=Number(m[1]);if(n<1||n>count||seen.has(n))return {ok:false,error:`Invalid or repeated answer-key number: ${n}.`};
+   seen.add(n);keys[n-1]=m[2].toUpperCase();
+  }
+  if(seen.size!==count)return {ok:false,error:`There must be exactly ${count} numbered answer keys.`};
+ }else{
+  const tokens=raw.toUpperCase().split(/[\s,;|]+/).filter(Boolean);
+  if(tokens.some(t=>!/^[A-D]$/.test(t)))return {ok:false,error:"Use only A, B, C or D in the answer key."};
+  keys.push(...tokens);
+ }
+ if(keys.length!==count)return {ok:false,error:`Question count (${count}) does not match answer-key count (${keys.length}).`};
+ return {ok:true,keys};
+}
+function expired(task){return Date.now()>=Number(task.expiresAt||0)}
+function duration(ms){let s=Math.max(0,Math.floor(ms/1000));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;return [h,m,r].map((x,i)=>String(x).padStart(2,"0")).slice(h?0:1).join(":")}
+function completed(studentId,taskId){return state.submissions.some(s=>s.studentId===studentId&&s.taskId===taskId)}
+function clearTimer(){if(view.attempt?.timer)clearInterval(view.attempt.timer);if(view.attempt)view.attempt.timer=null}
+
+function topbar(){
+ const status=cloudConnected?"Online · Cloud synced":"Offline · This device only";
+ return `<header class="topbar"><h1 class="brand">Student Assessment Portal</h1><div class="top-actions"><span class="pill ${cloudConnected?"online":"local"}">${status}</span><button class="blue small" id="cloud-settings">${cloudConnected?"Cloud Settings":"Connect Online"}</button>${view.user?'<button class="danger small" id="logout">Log Out</button>':""}</div></header>${cloudMessage?`<div class="alert error">${safeText(cloudMessage)}</div>`:""}`;
+}
+function cloudModal(){return view.cloudModal?`<section class="card"><h3>Connect portal to Firebase</h3><p class="muted">Enter your Firebase Realtime Database URL to share data across devices.</p><form id="cloud-connect-form"><div class="field"><label for="cloud-url">Firebase database URL</label><input id="cloud-url" type="text" required placeholder="https://your-project-default-rtdb.firebaseio.com" value="${safeText(view.cloudInput)}"></div><div class="alert info">Public read/write database rules are not safe for real student records. Production use requires Firebase Authentication, protected database rules, server-side marking and backups. This HTML version cannot guarantee device lockdown or stop app switching.</div><div class="actions"><button class="primary">Connect and Sync</button><button type="button" class="secondary" id="cloud-cancel">Cancel</button></div></form></section>`:""}
+function home(){
+ const registering=!!view.registrationMode;
+ return `<section class="card home" style="text-align:left">
+ <h2 style="text-align:center">Student Assessment Portal</h2>
+ ${view.error?`<div class="alert error" id="registration-message">${safeText(view.error)}</div>`:""}
+ <div id="registration-message" class="hidden" role="alert"></div>
+ <form id="login-form">
+ <div class="field"><label for="login-username">Username</label><input id="login-username" type="text" autocomplete="username" required placeholder="Enter your name"></div>
+ <div class="field"><label for="login-password">Password</label><input id="login-password" type="password" autocomplete="${registering?'new-password':'current-password'}" required placeholder="Enter your password"></div>
+ <div class="field ${registering?'':'hidden'}" id="registration-email-field"><label for="registration-email">Email address</label><input id="registration-email" type="email" autocomplete="email" placeholder="name@example.com" ${registering?'required':''}><p class="muted">Use an email address you can access. Password-reset messages will be sent here when email delivery is enabled.</p></div>
+ <div class="field ${registering?'':'hidden'}" id="student-class-field"><label for="login-class">SHS Year (for students)</label><select id="login-class">${CLASSES.map(c=>`<option>${c}</option>`).join("")}</select></div>
+ <div class="field ${registering?'':'hidden'}" id="student-programme-field"><label for="login-programme">Programme (for students)</label><select id="login-programme">${programmeOptions()}</select><p class="muted">Your subject list will depend on this programme.</p></div>
+ <div class="field ${registering?'':'hidden'}" id="student-photo-field"><label for="student-photo">Passport photograph (first-time student account only)</label><input id="student-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="user"><p class="muted">JPG, PNG or WebP; maximum 5 MB.</p><div id="student-photo-preview" class="hidden"></div></div>
+ <div class="field ${registering?'':'hidden'}" id="teacher-subject-field"><label>Subjects you teach (first-time teacher account)</label><p class="muted">Tick every subject you teach.</p>${teacherSubjectChecks()}${customSubjectForm("register-custom")}</div>
+ <div class="field ${registering?'':'hidden'}" id="confirm-password-field"><label for="confirm-password">Confirm password</label><input id="confirm-password" type="password" autocomplete="new-password"></div>
+ <div class="actions" style="display:grid;grid-template-columns:1fr;gap:9px">
+ <button class="primary large" id="login-submit" type="submit">Log In</button>
+ <button type="button" class="secondary large" id="forgot-password">Forgot password</button>
+ <button type="button" class="blue large" id="create-account">${registering?'Complete account creation':'Create account'}</button>
+ </div>
+ </form>
+ ${registering?'<p class="muted" style="font-size:.82rem">Student password: S followed by seven digits. Teacher password: T followed by seven digits.</p><button type="button" class="secondary large" id="cancel-registration">Back to login</button>':''}
+ </section>`;
+}
+function login(){return home()}
+function showPasswordHelp(){
+ const raw=( $("login-username")?.value || "" ).trim().replace(/\s+/g," ");
+ if(raw){alert("For a forgotten password, contact the portal administrator to verify your identity and reset your account. This offline version cannot send password-reset emails or SMS messages.");return;}
+ alert("Enter your full name first, then tap Forgot password? for recovery guidance. Please contact the portal administrator if you still need help.");
+}
+
+function calendarPanel(isAdmin=false){
+ const events=(state.calendarEvents||[]).filter(e=>isAdmin||e.createdBy===view.user.id).sort((a,b)=>String(a.eventDate).localeCompare(String(b.eventDate)));
+ return `<section class="card"><h3>School-wide Academic Calendar</h3><p class="muted">Publish examinations, holidays, meetings and other important school dates. Students can view events for their class.</p>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="calendar-form"><div class="g2"><div class="field"><label for="calendar-title">Event title</label><input id="calendar-title" type="text" maxlength="120" required placeholder="e.g. End-of-term examination"></div><div class="field"><label for="calendar-type">Event type</label><select id="calendar-type"><option>Examination</option><option>Holiday</option><option>School Event</option><option>Meeting</option><option>Deadline</option><option>Other</option></select></div><div class="field"><label for="calendar-date">Date</label><input id="calendar-date" type="date" required></div><div class="field"><label for="calendar-class">Audience</label><select id="calendar-class"><option value="All">All students (SHS 1–3)</option>${CLASSES.map(c=>`<option value="${c}">${c} only</option>`).join("")}</select></div></div><div class="field"><label for="calendar-description">Details</label><textarea id="calendar-description" maxlength="1500" required placeholder="Add time, venue or instructions..."></textarea></div><button class="primary">Publish Calendar Event</button></form><h3>${isAdmin?"All calendar events":"Your calendar events"} (${events.length})</h3>${events.map(e=>`<div class="task"><div><strong>${safeText(e.title)}</strong><div class="meta">${safeText(e.eventDate)} · ${safeText(e.type)} · ${safeText(e.shsClass)} · Posted by ${safeText(e.createdBy)}</div><p>${safeText(e.description)}</p></div><button class="danger small" data-delete-event="${safeText(e.id)}">Delete</button></div>`).join("")||'<p class="muted">No calendar events have been published.</p>'}</section>`;
+}
+function downloadPortalBackup(){
+ const payload={format:"Student Assessment Portal backup",version:2,exportedAt:new Date().toISOString(),data:state};
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`student-assessment-portal-backup-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+ addAudit("Backup exported","Administrator downloaded a portal backup");saveLocal();
+}
+async function restorePortalBackup(file){
+ if(!file)return;
+ if(file.size>25*1024*1024){alert("Backup file is too large (maximum 25 MB).");return;}
+ try{
+  const parsed=JSON.parse(await file.text()),incoming=normalizeState(parsed.data||parsed);
+  if(!parsed.data&&!parsed.users&&!parsed.tasks)throw new Error("This file does not look like a portal backup.");
+  if(!confirm("Restore this backup? Current portal data will be replaced. Download a backup of the current data first."))return;
+  state=incoming;addAudit("Backup restored","Administrator restored a portal backup");await persist();view.publishSuccess="Backup restored successfully.";view.publishError="";render();
+ }catch(err){alert("Could not restore backup: "+err.message);}
+}
+function studentPerformancePanel(studentId){
+ const records=state.submissions.filter(x=>x.studentId===studentId).sort((a,b)=>String(b.submittedAt).localeCompare(String(a.submittedAt)));
+ const total=records.reduce((n,x)=>n+Number(x.total||0),0),earned=records.reduce((n,x)=>n+Number(x.score||0),0),avg=total?Math.round(earned/total*100):0;
+ return `<section class="card"><h3>My Results &amp; Performance</h3><div class="g3"><div class="task"><strong>${records.length}</strong><span>Assessments completed</span></div><div class="task"><strong>${avg}%</strong><span>Overall average</span></div><div class="task"><strong>${earned}/${total}</strong><span>Total marks</span></div></div>${records.length?`<div class="table-wrap"><table><thead><tr><th>Assessment</th><th>Subject</th><th>Score</th><th>Percentage</th><th>Quiz position</th><th>Submitted</th></tr></thead><tbody>${records.map(r=>`<tr><td>${safeText(r.taskTitle)}</td><td>${safeText(r.subject||"—")}</td><td>${Number(r.score)||0}/${Number(r.total)||0}</td><td>${r.total?Math.round(r.score/r.total*100):0}%</td><td>${safeText(r.submittedAt)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">Your results will appear here after you submit an assessment.</p>'}</section>`;
+}
+
+function studentTranscriptPanel(student){const sessions=(state.publishedSemesters||[]).filter(x=>x.published&&(state.semesterResults||[]).some(r=>r.semesterId===x.id&&r.studentId===student.id)).sort((a,b)=>String(a.academicYear).localeCompare(String(b.academicYear))||String(a.semester).localeCompare(String(b.semester)));return `<section class="card"><h3>Published Results & Transcript</h3><p class="muted">Download only results officially published by the school.</p>${sessions.map(sem=>{const rows=getStudentSemesterRecords(student,sem),standing=semesterStanding(student,sem);return `<div class="task"><div><strong>${safeText(sem.academicYear)} · ${safeText(sem.semester)}</strong><div class="meta">${safeText(sem.shsClass)} · ${safeText(sem.programme)} · ${rows.length} subjects · Position ${standing.position||'—'} of ${standing.count}</div></div><button class="primary small" data-student-semester-pdf="${safeText(sem.id)}">Download PDF</button></div>`}).join('')||'<p class="muted">No results have been published for your academic record yet.</p>'}<button class="blue" id="student-full-transcript" ${sessions.length?'':'disabled'}>Download Complete Transcript (PDF)</button></section>`;}
+function promotionPanel(students){
+ const active=students.filter(u=>!u.graduated);
+ const history=state.promotionHistory||[];
+ const counts=CLASSES.map(c=>`${c}: ${active.filter(u=>u.shsClass===c).length}`).join(" · ");
+ return `<section class="card"><h3>Academic Year &amp; Student Promotion</h3><p class="muted">Promote students at the end of an academic year. Their student IDs, login accounts, previous assessments, submissions and attendance records remain attached to the same profiles.</p><div class="alert info">Current enrolment: ${safeText(counts)} · Graduated: ${students.filter(u=>u.graduated).length}</div>
+ <form id="bulk-promotion-form"><div class="g2"><div class="field"><label for="promotion-from">Promote students currently in</label><select id="promotion-from"><option>SHS 1</option><option>SHS 2</option><option>SHS 3</option></select></div><div class="field"><label for="promotion-year">Academic year completed</label><input id="promotion-year" type="text" maxlength="20" placeholder="e.g. 2026/2027" required></div></div><div class="field"><label for="promotion-programme">Programme filter</label><select id="promotion-programme"><option value="All">All programmes</option>${PROGRAMMES.map(p=>`<option>${safeText(p)}</option>`).join("")}</select></div><p class="muted">The system will promote all active students matching the selected class and programme. Review the count before confirming.</p><button class="primary">Review &amp; Promote Selected Group</button></form>
+ <hr><h3>Individual student promotion or retention</h3><form id="individual-promotion-form"><div class="field"><label for="promotion-student">Student</label><select id="promotion-student" required><option value="">Choose a student</option>${active.sort((a,b)=>a.name.localeCompare(b.name)).map(u=>`<option value="${safeText(u.id)}">${safeText(u.name)} · ${safeText(u.shsClass||"SHS 1")} · ${safeText(u.programme||"General Arts")}</option>`).join("")}</select></div><div class="g2"><div class="field"><label for="individual-target">New status / level</label><select id="individual-target"><option>SHS 1</option><option>SHS 2</option><option>SHS 3</option><option value="Completed">Completed / Graduated</option></select></div><div class="field"><label for="individual-year">Academic year</label><input id="individual-year" type="text" maxlength="20" placeholder="e.g. 2026/2027" required></div></div><button class="secondary">Update Student Profile</button></form></section>
+ <section class="card"><h3>Promotion History (${history.length})</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Student</th><th>Previous level</th><th>New level/status</th><th>Academic year</th><th>Action</th></tr></thead><tbody>${history.slice().reverse().slice(0,150).map(h=>`<tr><td>${safeText(h.date)}</td><td>${safeText(h.studentName)} (${safeText(h.studentId)})</td><td>${safeText(h.from)}</td><td>${safeText(h.to)}</td><td>${safeText(h.academicYear)}</td><td>${safeText(h.action)}</td></tr>`).join("")||'<tr><td colspan="6">No promotion records yet.</td></tr>'}</tbody></table></div></section>`;
+}
+
+const GRADE_BANDS=[{min:80,grade:"A1",point:1},{min:75,grade:"B2",point:2},{min:70,grade:"B3",point:3},{min:65,grade:"C4",point:4},{min:60,grade:"C5",point:5},{min:55,grade:"C6",point:6},{min:50,grade:"D7",point:7},{min:45,grade:"E8",point:8},{min:0,grade:"F9",point:9}];
+function gradeFor(score){const n=Number(score);return GRADE_BANDS.find(x=>n>=x.min)||GRADE_BANDS[GRADE_BANDS.length-1];}
+function semesterKey(x){return [x.academicYear,x.semester,x.shsClass,x.programme].join("|");}
+function publishedForStudent(student){return (state.publishedSemesters||[]).filter(x=>x.published&&x.shsClass===(student.shsClass||"SHS 1")&&x.programme===(student.programme||"General Arts") || (state.publishedSemesters||[]).some(y=>y.id===x.id&&y.published));}
+function getStudentSemesterRecords(student,sem){return (state.semesterResults||[]).filter(r=>r.studentId===student.id&&r.semesterId===sem.id);}
+function semesterStanding(student,sem){const all=(state.semesterResults||[]).filter(r=>r.semesterId===sem.id);const byStudent={};all.forEach(r=>{(byStudent[r.studentId]??=[]).push(r)});const totals=Object.entries(byStudent).map(([id,rows])=>({id,aggregate:rows.reduce((n,r)=>n+Number(r.gradePoint||gradeFor(r.totalScore).point),0),average:rows.length?rows.reduce((n,r)=>n+Number(r.totalScore),0)/rows.length:0})).sort((a,b)=>a.aggregate-b.aggregate||b.average-a.average);const own=totals.find(x=>x.id===student.id);return {position:own?totals.findIndex(x=>x.aggregate===own.aggregate)+1:null,count:totals.length,aggregate:own?.aggregate};}
+function assessmentStanding(student,task){const eligible=Array.isArray(task.targetStudentIds)&&task.targetStudentIds.length?task.targetStudentIds:(Object.values(state.users).filter(u=>u.role==='student'&&(u.shsClass||'SHS 1')===(student.shsClass||'SHS 1')&&(u.programme||'General Arts')===(student.programme||'General Arts')).map(u=>u.id));const group=state.submissions.filter(x=>x.taskId===task.id&&(!(Array.isArray(task.targetStudentIds)&&task.targetStudentIds.length)||task.targetStudentIds.includes(x.studentId))); const sorted=group.slice().sort((a,b)=>(Number(b.score)/Math.max(1,Number(b.total)))-(Number(a.score)/Math.max(1,Number(a.total))));const own=sorted.find(x=>x.studentId===student.id);if(!own)return null;const pct=Number(own.score)/Math.max(1,Number(own.total));return {pending:group.length<eligible.length,position:sorted.findIndex(x=>Number(x.score)/Math.max(1,Number(x.total))===pct)+1,count:eligible.length,submitted:group.length};}
+function pdfSafe(v){return String(v??"").normalize("NFKD").replace(/[^\x20-\x7E]/g," ").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");}
+function downloadSimplePdf(filename,title,lines){const pages=[];for(let i=0;i<lines.length;i+=44)pages.push(lines.slice(i,i+44));if(!pages.length)pages.push([]);const objs=[];const add=o=>{objs.push(o);return objs.length};const fontId=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');const pageIds=[];pages.forEach((pg,idx)=>{let stream=`BT\n/F1 15 Tf\n50 790 Td\n(${pdfSafe(title)}) Tj\n/F1 9 Tf\n0 -24 Td\n`;pg.forEach(line=>{stream+=`(${pdfSafe(line).slice(0,115)}) Tj\n0 -15 Td\n`;});stream+='ET';const contentId=add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);const pageId=add(`<< /Type /Page /Parent PAGESREF /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`);pageIds.push(pageId)});const pagesId=add(`<< /Type /Pages /Kids [${pageIds.map(id=>id+' 0 R').join(' ')}] /Count ${pageIds.length} >>`);const catalogId=add(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);for(let i=0;i<objs.length;i++)objs[i]=objs[i].replace('PAGESREF',`${pagesId} 0 R`);let pdf='%PDF-1.4\n',offsets=[0];objs.forEach((o,i)=>{offsets.push(pdf.length);pdf+=`${i+1} 0 obj\n${o}\nendobj\n`});const xref=pdf.length;pdf+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`;offsets.slice(1).forEach(o=>pdf+=String(o).padStart(10,'0')+' 00000 n \n');pdf+=`trailer\n<< /Size ${objs.length+1} /Root ${catalogId} 0 R >>\nstartxref\n${xref}\n%%EOF`;const blob=new Blob([pdf],{type:'application/pdf'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=String(filename).replace(/[^a-zA-Z0-9_.-]+/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+function transcriptLines(student,semesters){const lines=[`Student: ${student.name}`,`Student ID: ${student.id}`,`Programme: ${student.programme||'General Arts'}`,`Generated: ${new Date().toLocaleDateString()}`,`This document contains published results only.`];semesters.forEach(sem=>{const rows=getStudentSemesterRecords(student,sem);const standing=semesterStanding(student,sem);lines.push('',`ACADEMIC YEAR: ${sem.academicYear} | ${sem.semester}`,`Level: ${sem.shsClass} | Programme: ${sem.programme}`,`Semester Position: ${standing.position||'Not ranked'} of ${standing.count}`,`Aggregate: ${standing.aggregate??'N/A'}`,'Subject | CA(30) | Exam(70) | Total | Grade');rows.forEach(r=>lines.push(`${r.subject} | ${r.caScore}% | ${r.examScore}% | ${Number(r.totalScore).toFixed(1)} | ${r.grade}`));});return lines;}
+function resultsManagementPanel(){const students=Object.values(state.users).filter(u=>u.role==='student');const semesters=state.publishedSemesters||[];return `<section class="card"><h3>Published Results & Semester Records</h3><p class="muted">Set up a semester, enter each student's subject CA and examination percentages, then publish when all entries have been checked. Final score = CA × 30% + Exam × 70%.</p>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:''}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:''}<form id="semester-create-form"><div class="g2"><div class="field"><label>Academic year</label><input id="res-year" required placeholder="2026/2027"></div><div class="field"><label>Semester</label><select id="res-sem"><option>First Semester</option><option>Second Semester</option></select></div><div class="field"><label>SHS level</label><select id="res-class">${CLASSES.map(c=>`<option>${c}</option>`).join('')}</select></div><div class="field"><label>Programme</label><select id="res-programme">${programmeOptions()}</select></div></div><button class="primary">Create semester result session</button></form><hr><form id="semester-entry-form"><div class="field"><label>Semester session</label><select id="entry-semester" required><option value="">Choose an unpublished session</option>${semesters.filter(x=>!x.published).map(x=>`<option value="${safeText(x.id)}">${safeText(x.academicYear)} · ${safeText(x.semester)} · ${safeText(x.shsClass)} · ${safeText(x.programme)}</option>`).join('')}</select></div><div class="field"><label>Student</label><select id="entry-student" required><option value="">Choose student</option>${students.sort((a,b)=>a.name.localeCompare(b.name)).map(u=>`<option value="${safeText(u.id)}">${safeText(u.name)} · ${safeText(u.shsClass)} · ${safeText(u.programme)}</option>`).join('')}</select></div><div class="field"><label>Subject</label><select id="entry-subject" required>${allSubjects().map(x=>`<option>${safeText(x)}</option>`).join('')}</select></div><div class="g2"><div class="field"><label>Continuous assessment (%)</label><input id="entry-ca" type="number" min="0" max="100" step="0.01" required></div><div class="field"><label>Final examination (%)</label><input id="entry-exam" type="number" min="0" max="100" step="0.01" required></div></div><button class="primary">Save subject result</button></form><h3>Semester sessions</h3>${semesters.map(sem=>{const n=(state.semesterResults||[]).filter(r=>r.semesterId===sem.id).length;return `<div class="task"><div><strong>${safeText(sem.academicYear)} · ${safeText(sem.semester)}</strong><div class="meta">${safeText(sem.shsClass)} · ${safeText(sem.programme)} · ${n} subject records · ${sem.published?'Published':'Draft'}</div></div><div class="actions">${!sem.published?`<button class="primary small" data-publish-semester="${safeText(sem.id)}">Publish results</button>`:''}<button class="blue small" data-export-semester="${safeText(sem.id)}">Export CSV</button></div></div>`}).join('')||'<p class="muted">No semester sessions created.</p>'}</section>`;}
+function leadershipManagementPanel(){
+ const leaders=Object.values(state.users).filter(u=>isLeadershipRole(u.role));
+ return `<section class="card"><h3>Create Heads' Accounts</h3><p class="muted">The administrator creates individual accounts for the School Head, Assistant Heads and Heads of Department. Each person receives a temporary password and must change it at first login.</p>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:''}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:''}
+ <form id="leader-create-form"><div class="field"><label for="leader-name">Full name</label><input id="leader-name" required placeholder="Enter full name"></div>
+ <div class="field"><label for="leader-email">Email address</label><input id="leader-email" type="email" required placeholder="head@example.com"></div>
+ <div class="g2"><div class="field"><label for="leader-role">Position</label><select id="leader-role"><option value="head">School Head</option><option value="assistant_head">Assistant Head Academics</option><option value="assistant_admin">Assistant Head Administration</option><option value="hod">Head of Department</option></select></div><div class="field"><label for="leader-department">Department (for HOD)</label><input id="leader-department" maxlength="80" placeholder="e.g. Mathematics"></div></div>
+ <div class="field"><label for="leader-pin">Temporary password (T followed by seven digits)</label><input id="leader-pin" type="password" minlength="8" maxlength="8" autocomplete="new-password" required></div><button class="primary">Create Head's Account</button></form>
+ <h3>Registered Heads (${leaders.length})</h3>${leaders.map(u=>`<div class="task"><div><strong>${safeText(u.name)}</strong><div class="meta">${safeText(leadershipRoleLabel(u.role))}${u.department?' · '+safeText(u.department):''}</div></div><span class="pill ${u.suspended?'':'online'}">${u.suspended?'Suspended':u.mustChangePassword?'Must change password':'Active'}</span></div>`).join('')||'<p class="muted">No heads’ accounts have been created yet.</p>'}</section>`;
+}
+function academicRecordsPanel(students){
+ const records=(state.submissions||[]), semesters=(state.semesterResults||[]), published=(state.publishedSemesters||[]).filter(x=>x.published);
+ const rows=students.slice().sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''))).map(u=>{
+  const own=records.filter(r=>r.studentId===u.id).sort((a,b)=>String(b.submittedAt||'').localeCompare(String(a.submittedAt||'')));
+  const results=semesters.filter(r=>r.studentId===u.id&&published.some(p=>p.id===r.semesterId));
+  const promotions=(state.promotionHistory||[]).filter(r=>r.studentId===u.id);
+  const attendance=(state.attendance||[]).filter(r=>r.studentId===u.id);
+  return `<details class="task"><summary><strong>${safeText(u.name||'Unnamed student')}</strong> · ${safeText(u.id)} <span class="pill">${safeText(u.shsClass||'SHS 1')}</span><span class="pill">${safeText(u.programme||'General Arts')}</span><span class="meta">${own.length} assessment records · ${results.length} published subject results</span></summary>
+   <div class="table-wrap"><h4>Assessment performance history</h4><table><thead><tr><th>Assessment</th><th>Type</th><th>Subject</th><th>Class</th><th>Score</th><th>Percentage</th><th>Submitted</th></tr></thead><tbody>${own.map(r=>`<tr><td>${safeText(r.taskTitle||'—')}</td><td>${safeText(r.taskType||r.type||'—')}</td><td>${safeText(r.subject||'—')}</td><td>${safeText(r.shsClass||u.shsClass||'—')}</td><td>${Number(r.score)||0}/${Number(r.total)||0}</td><td>${r.total?Math.round(Number(r.score)/Number(r.total)*100):0}%</td><td>${safeText(r.submittedAt||'—')}</td></tr>`).join('')||'<tr><td colspan="7">No assessment submissions recorded.</td></tr>'}</tbody></table></div>
+   <div class="table-wrap"><h4>Published semester results</h4><table><thead><tr><th>Academic year</th><th>Semester</th><th>Level</th><th>Programme</th><th>Subject</th><th>Score</th><th>Grade</th></tr></thead><tbody>${results.map(r=>`<tr><td>${safeText(r.academicYear||'—')}</td><td>${safeText(r.semester||'—')}</td><td>${safeText(r.shsClass||'—')}</td><td>${safeText(r.programme||'—')}</td><td>${safeText(r.subject||'—')}</td><td>${Number(r.totalScore||0).toFixed(1)}%</td><td>${safeText(r.grade||'—')}</td></tr>`).join('')||'<tr><td colspan="7">No published semester results.</td></tr>'}</tbody></table></div>
+   <h4>Academic progression</h4><p class="muted">${promotions.length?promotions.map(r=>`${safeText(r.fromClass||r.previousClass||'Previous level')} → ${safeText(r.toClass||r.newClass||'Next level')} · ${safeText(r.academicYear||r.year||r.date||'')}`).join('<br>'):'No promotion history recorded.'}</p>
+   <h4>Attendance records</h4><p class="muted">${attendance.length?attendance.map(r=>`${safeText(r.date||r.createdAt||'')} · ${safeText(r.status||'Recorded')}`).join('<br>'):'No attendance records are currently stored in the portal.'}</p>
+  </details>`;
+ }).join('');
+ return `<section class="card"><h3>All Student Academic Records</h3><p class="muted">View-only access across all SHS levels, programmes and subjects. Student account details, assessment submissions, performance history, published semester results, academic progression and any attendance records stored in the portal are displayed here. No editing controls are available in this section.</p><div class="g3"><div class="task"><strong>${students.length}</strong><span>Students</span></div><div class="task"><strong>${records.length}</strong><span>Assessment submissions</span></div><div class="task"><strong>${semesters.length}</strong><span>Semester result entries</span></div></div><div class="field"><label for="academic-record-search">Find a student</label><input id="academic-record-search" type="search" placeholder="Search by student name or ID"></div><div id="academic-record-list">${rows||'<p class="muted">No student accounts are registered yet.</p>'}</div></section>`;
+}
+function leadershipPanel(){const students=Object.values(state.users).filter(u=>u.role==='student');const tab=view.teacherTab||'records';let body='';if(tab==='documents'){const docs=(state.staffDocuments||[]).filter(d=>d.to==='all-teachers'||d.to===view.user.id||d.from===view.user.id).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));const teachers=Object.values(state.users).filter(u=>u.role==='teacher');body=`<section class="card"><h3>Send Documents to Teachers</h3><p class="muted">Share circulars, forms, guidelines and other staff documents with one teacher or all teachers.</p><form id="staff-document-form"><div class="field"><label>Recipient</label><select id="staff-document-recipient"><option value="all-teachers">All teachers</option>${teachers.map(t=>`<option value="${safeText(t.id)}">${safeText(t.name)}</option>`).join('')}</select></div><div class="field"><label>Document title</label><input id="staff-document-title" maxlength="120" required></div><div class="field"><label>Message (optional)</label><textarea id="staff-document-message" maxlength="1000"></textarea></div><div class="field"><label>Choose document (PDF, Word, PowerPoint or image; max 2 MB)</label><input id="staff-document-file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp" required></div><button class="primary">Send Document</button></form></section><section class="card"><h3>Documents sent and received</h3>${docs.map(d=>`<div class="task"><div><strong>${safeText(d.title)}</strong><div class="meta">From ${safeText(d.fromName)} · To ${safeText(d.toName)} · ${safeText(d.sentAt)} · ${safeText(d.fileName)}</div><p>${safeText(d.message||'')}</p></div><a class="button-link" href="${safeText(d.dataUrl)}" download="${safeText(d.fileName)}">Download</a></div>`).join('')||'<p class="muted">No staff documents yet.</p>'}</section>`;}else if(tab==='meetings')body=`<section class="card"><h3>Invite teachers to a meeting</h3><form id="meeting-form"><div class="field"><label>Meeting title</label><input id="meeting-title" required></div><div class="g2"><div class="field"><label>Date and time</label><input id="meeting-date" type="datetime-local" required></div><div class="field"><label>Venue or meeting link</label><input id="meeting-place" required></div></div><div class="field"><label>Agenda</label><textarea id="meeting-agenda" required></textarea></div><button class="primary">Send meeting invitation to teachers</button></form><h3>Meeting invitations</h3>${(state.meetings||[]).map(m=>`<div class="task"><div><strong>${safeText(m.title)}</strong><div class="meta">${safeText(m.when)} · ${safeText(m.place)}</div><p>${safeText(m.agenda)}</p></div></div>`).join('')||'<p>No meetings scheduled.</p>'}</section>`;else if(tab==='announcements')body=`<section class="card"><h3>Staff-only announcement</h3><form id="staff-announcement-form"><div class="field"><label>Title</label><input id="staff-ann-title" required></div><div class="field"><label>Message</label><textarea id="staff-ann-message" required></textarea></div><button class="primary">Publish to teachers and staff</button></form><h3>Staff announcements</h3>${(state.announcements||[]).filter(a=>a.audience==='staff').map(a=>`<div class="alert info"><strong>${safeText(a.title)}</strong><p>${safeText(a.message)}</p><small>${safeText(a.createdBy)} · ${safeText(a.createdAt)}</small></div>`).join('')}</section>`;else body=academicRecordsPanel(students);return topbar()+`<section class="card"><h2>${safeText(leadershipRoleLabel(view.user.role))}: ${safeText(view.user.name)}</h2><nav class="tabs">${[['records','All Academic Records'],['meetings','Teachers Meetings'],['announcements','Staff Announcements'],['documents','Staff Documents'],['security','Password']].map(([k,n])=>`<button class="tab ${tab===k?'active':''}" data-ttab="${k}">${n}</button>`).join('')}</nav></section>${body}${tab==='security'?`<section class="card"><h3>Change password</h3><form id="pin-change"><div class="field"><label>Current password</label><input id="old-pin" type="password" required></div><div class="field"><label>New password</label><input id="new-pin" type="password" required></div><div class="field"><label>Confirm new password</label><input id="new-confirm" type="password" required></div><button class="primary">Update password</button></form></section>`:''}`;}
+function adminView(){
+ const teachers=Object.values(state.users).filter(u=>u.role==="teacher");
+ const students=Object.values(state.users).filter(u=>u.role==="student");
+ if(view.user?.role!=="admin")return leadershipPanel();
+ let body=view.teacherTab==="users"?`<section class="card"><h3>Create teacher account</h3>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="teacher-create"><div class="field"><label for="new-teacher">Teacher's full name</label><input id="new-teacher" type="text" required placeholder="Kwame Mensah"></div><div class="field"><label for="new-teacher-email">Teacher's email address</label><input id="new-teacher-email" type="email" required placeholder="teacher@example.com"></div><div class="field"><label for="teacher-pin">Teacher password (T followed by 7 digits)</label><input id="teacher-pin" type="password" minlength="8" maxlength="8" autocomplete="new-password" required></div><div class="field"><label>Subjects taught</label>${teacherSubjectChecks()}</div><button class="primary">Create teacher account</button></form><h3>Registered teachers (${teachers.length})</h3>${teachers.map(u=>`<div class="task"><strong>${safeText(u.name)}</strong><span class="pill">Teacher</span></div>`).join("")||'<p class="muted">No teacher accounts yet.</p>'}</section>`:
+ `<section class="card"><h3>Portal overview</h3><div class="g3"><div class="task"><strong>${teachers.length}</strong><span>Teachers</span></div><div class="task"><strong>${students.length}</strong><span>Students</span></div><div class="task"><strong>${state.tasks.length}</strong><span>Assessments</span></div></div><h3>Recent submissions</h3>${state.submissions.length?`<div class="table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Task</th><th>Score</th><th>Date</th></tr></thead><tbody>${state.submissions.slice(0,30).map(s=>`<tr><td>${safeText(s.studentId)}</td><td>${safeText(s.shsClass)}</td><td>${safeText(s.taskTitle)}</td><td>${s.score}/${s.total}</td><td>${safeText(s.submittedAt)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">No submissions yet.</p>'}<button class="blue" id="admin-all-assessments-export">Download all assessment records (CSV)</button></section>`;
+ if(view.teacherTab==="promotion") body=promotionPanel(students);
+ if(view.teacherTab==="results") body=resultsManagementPanel();
+ if(view.teacherTab==="leadership") body=leadershipManagementPanel();
+ if(view.teacherTab==="admin-profile") body=`<section class="card"><h3>Administrator Account Settings</h3><p class="muted">Change the administrator display name and login password whenever needed. The login username remains AD.</p>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="admin-profile-form"><div class="field"><label for="admin-display-name">Administrator name</label><input id="admin-display-name" type="text" minlength="2" maxlength="80" value="${safeText(state.settings.adminName||view.user.name||"Administrator")}" required></div><div class="field"><label for="admin-current-password">Current password</label><input id="admin-current-password" type="password" autocomplete="current-password" required></div><div class="field"><label for="admin-new-password">New password (at least 8 characters)</label><input id="admin-new-password" type="password" minlength="8" autocomplete="new-password" required></div><div class="field"><label for="admin-confirm-password">Confirm new password</label><input id="admin-confirm-password" type="password" minlength="8" autocomplete="new-password" required></div><button class="primary">Save Administrator Details</button></form></section>`;
+ if(view.teacherTab==="accounts") body=`<section class="card"><h3>Reset Student, Teacher or Head Password</h3><p class="muted">Set a temporary password. The user must create a new password at their next login.</p>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="admin-reset-form"><div class="field"><label for="reset-account">Account</label><select id="reset-account" required><option value="">Choose an account</option>${Object.values(state.users).filter(u=>u.role!=="admin").sort((a,b)=>a.name.localeCompare(b.name)).map(u=>`<option value="${safeText(u.id)}">${safeText(u.role.toUpperCase())} · ${safeText(u.name)}</option>`).join("")}</select></div><div class="alert info">The portal will generate a temporary password automatically. The account must have a valid registered email address. Actual email delivery requires the secure email backend to be configured.</div><button class="primary">Generate Temporary Password &amp; Send Email</button></form><hr><h3>Email delivery setup</h3><p class="muted">Preparation setting only. Do not enter an email-provider API key here. A secure server-side email function and authenticated administrator session must be deployed before real emails can be sent.</p><div class="field"><label for="email-function-url">Secure email function URL (configured after backend deployment)</label><input id="email-function-url" type="url" placeholder="https://your-region-your-project.cloudfunctions.net/adminResetPassword" value="${safeText(storageGet("bosec_email_function_url")||"")}"></div><button type="button" class="secondary small" id="save-email-function-url">Save email function URL</button><hr><h3>Activate, suspend or delete accounts (${Object.values(state.users).filter(u=>u.role!=='admin').length})</h3><p class="muted">Suspended accounts cannot log in. Deleting an account removes its login record but keeps historical assessment records.</p><div class="field"><label for="account-search">Search by name or username</label><input id="account-search" type="text" placeholder="Search accounts..."></div><div id="managed-account-list">${Object.values(state.users).filter(u=>u.role!=="admin").sort((a,b)=>a.name.localeCompare(b.name)).map(u=>`<div class="task managed-account" data-search="${safeText((u.name+" "+u.id+" "+u.role).toLowerCase())}"><div><strong>${safeText(u.name)}</strong><div class="meta">${safeText(isLeadershipRole(u.role)?leadershipRoleLabel(u.role):u.role)} · ${safeText(u.id)}${u.email?" · "+safeText(u.email):" · No email on file"}${u.department?" · "+safeText(u.department):""}${u.mustChangePassword?" · Password change required":""}</div><span class="pill ${u.suspended?"":"online"}">${u.suspended?"Suspended":"Active"}</span></div><div class="actions">${u.suspended?`<button class="primary small" data-account-action="activate" data-account-id="${safeText(u.id)}">Activate</button>`:`<button class="secondary small" data-account-action="suspend" data-account-id="${safeText(u.id)}">Suspend</button>`}<button class="danger small" data-account-action="delete" data-account-id="${safeText(u.id)}">Delete</button></div></div>`).join("")||'<p class="muted">No managed accounts yet.</p>'}</div></section>`;
+ if(view.teacherTab==="announcements") body=`<section class="card"><h3>Publish an announcement</h3>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="announcement-form"><div class="field"><label for="announcement-title">Announcement title</label><input id="announcement-title" type="text" maxlength="120" required placeholder="e.g. Examination timetable"></div><div class="field"><label for="announcement-message">Message</label><textarea id="announcement-message" maxlength="2000" required placeholder="Write your announcement..."></textarea></div><div class="field"><label for="announcement-class">Audience</label><select id="announcement-class"><option value="All">All students (SHS 1–3)</option>${CLASSES.map(c=>`<option value="${c}">${c} only</option>`).join("")}</select><label for="announcement-audience">Audience</label><select id="announcement-audience"><option value="students">Students</option><option value="staff">Teachers and staff only</option></select><div class="field"><label for="announcement-subject">Subject (optional)</label><select id="announcement-subject"><option value="">All subjects</option>${allSubjects().map(x=>`<option>${safeText(x)}</option>`).join("")}</select></div></div><button class="primary">Publish Announcement</button></form><h3>Published announcements (${state.announcements.length})</h3>${state.announcements.map(a=>`<div class="task"><div><strong>${safeText(a.title)}</strong><div class="meta">${safeText(a.shsClass)} · ${safeText(a.createdAt)}</div><p>${safeText(a.message)}</p></div><button class="danger small" data-delete-announcement="${safeText(a.id)}">Delete</button></div>`).join("")||'<p class="muted">No announcements yet.</p>'}</section>`;
+ if(view.teacherTab==="calendar") body=calendarPanel(true);
+ if(view.teacherTab==="backup") body=`<section class="card"><h3>Backup &amp; Recovery</h3><p class="muted">Download a complete JSON copy of portal data, including accounts, assessments, submissions, announcements, calendar events and attendance. Store backups securely because they contain student information.</p><div class="actions"><button class="primary" id="backup-download">Download Full Backup</button><label class="secondary" style="display:inline-flex;align-items:center;padding:10px 14px;border-radius:8px;cursor:pointer">Restore Backup<input id="backup-file" type="file" accept="application/json,.json" hidden></label></div><div class="alert info">Restoring replaces the current portal data. Export a fresh backup first. This browser backup is not a substitute for automatic encrypted server backups.</div></section>`;
+ if(view.teacherTab==="audit") body=`<section class="card"><div class="row" style="justify-content:space-between"><div><h3>Audit Log</h3><p class="muted">A record of important portal activities. Passwords are never included.</p></div><button class="blue small" id="audit-export">Download Audit CSV</button></div><div class="field"><label for="audit-search">Search activity</label><input id="audit-search" type="text" placeholder="Search actor, action or details"></div><div class="table-wrap"><table><thead><tr><th>Date &amp; time</th><th>Performed by</th><th>Activity</th><th>Details</th></tr></thead><tbody>${(state.auditLogs||[]).map(l=>`<tr class="audit-row" data-search="${safeText((l.at+" "+l.actor+" "+l.action+" "+l.details).toLowerCase())}"><td>${safeText(l.at)}</td><td>${safeText(l.actor)}</td><td>${safeText(l.action)}</td><td>${safeText(l.details)}</td></tr>`).join("")||'<tr><td colspan="4">No activities recorded yet.</td></tr>'}</tbody></table></div></section>`;
+ return topbar()+`<section class="card"><div class="row" style="justify-content:space-between"><h2>Administrator: ${safeText(view.user.name)}</h2><nav class="tabs"><button class="tab ${view.teacherTab==="overview"?"active":""}" data-ttab="overview">Overview</button><button class="tab ${view.teacherTab==="users"?"active":""}" data-ttab="users">Manage Teachers</button><button class="tab ${view.teacherTab==="promotion"?"active":""}" data-ttab="promotion">Student Promotion</button><button class="tab ${view.teacherTab==="results"?"active":""}" data-ttab="results">Published Results</button><button class="tab ${view.teacherTab==="leadership"?"active":""}" data-ttab="leadership">Create Heads' Accounts</button><button class="tab ${view.teacherTab==="accounts"?"active":""}" data-ttab="accounts">Manage Accounts</button><button class="tab ${view.teacherTab==="admin-profile"?"active":""}" data-ttab="admin-profile">Administrator Settings</button><button class="tab ${view.teacherTab==="announcements"?"active":""}" data-ttab="announcements">Announcements (${state.announcements.length})</button><button class="tab ${view.teacherTab==="calendar"?"active":""}" data-ttab="calendar">Academic Calendar</button><button class="tab ${view.teacherTab==="backup"?"active":""}" data-ttab="backup">Backup &amp; Recovery</button><button class="tab ${view.teacherTab==="audit"?"active":""}" data-ttab="audit">Audit Log (${(state.auditLogs||[]).length})</button></nav></div></section>${body}`;
+}
+function classroomPanel(){
+  const mine=(state.virtualClasses||[]).filter(c=>c.teacherId===view.user.id).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt)));
+  return `<section class="card"><h3>Schedule a Virtual Classroom</h3>
+    <p class="muted">Create an online lesson for an SHS class. A built-in meeting room is created automatically, so students can join directly from their portal without an external meeting link.</p>
+    ${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}
+    ${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}
+    <form id="virtual-class-form"><div class="g2">
+      <div class="field"><label for="vc-title">Class title</label><input id="vc-title" type="text" maxlength="120" required placeholder="e.g. Introduction to Algebra"></div>
+      <div class="field"><label for="vc-programme">Programme</label>${teacherProgrammeSelect(view.user,"vc-programme")}</div><div class="field"><label for="vc-subject">Subject</label><select id="vc-subject">${teacherSubjectOptions(teacherProgrammes(view.user)[0]||"All programmes").map(x=>`<option>${safeText(x)}</option>`).join("")}</select></div>
+      <div class="field"><label for="vc-class">SHS Class</label><select id="vc-class">${CLASSES.map(x=>`<option>${x}</option>`).join("")}</select></div>
+      <div class="field"><label for="vc-start">Date and start time</label><input id="vc-start" type="datetime-local" required></div>
+      <div class="field"><label for="vc-duration">Duration (minutes)</label><input id="vc-duration" type="number" min="15" max="300" value="60" required></div>
+      <div class="field"><label for="vc-link">Optional external meeting link</label><input id="vc-link" type="url" placeholder="Leave blank to use the built-in room"></div>
+    </div><div class="field"><label for="vc-description">Lesson details / instructions</label><textarea id="vc-description" maxlength="1500" placeholder="Tell students what they need to prepare..."></textarea></div>
+    <button class="primary">Schedule Online Class</button></form>
+    <h3>Class Attendance</h3><p class="muted">For each scheduled lesson, record attendance after checking who joined the live meeting. This is a teacher-recorded register, not automatic video-platform detection.</p>
+    ${mine.map(c=>{const roster=Object.values(state.users).filter(u=>u.role==="student"&&u.shsClass===c.shsClass&&(c.programme==="All programmes"||!c.programme||u.programme===(c.programme)));const att=c.attendance||{};return `<div class="card"><strong>${safeText(c.title)} · ${safeText(c.shsClass)}</strong><div class="meta">${safeText(new Date(c.startsAt).toLocaleString())}</div>${roster.length?roster.map(u=>`<div class="task"><span>${safeText(u.name)}</span><span class="pill">${safeText(att[u.id]||"Not marked")}</span><div class="actions"><button class="primary small" data-attendance="present" data-class-id="${safeText(c.id)}" data-student-id="${safeText(u.id)}">Present</button><button class="secondary small" data-attendance="absent" data-class-id="${safeText(c.id)}" data-student-id="${safeText(u.id)}">Absent</button></div></div>`).join(""):'<p class="muted">No registered students in this class yet.</p>'}</div>`}).join("")||'<p class="muted">Schedule a class to create its attendance register.</p>'}
+    <h3>Your Scheduled Classes (${mine.length})</h3>
+    ${mine.map(c=>`<div class="task"><div><strong>${safeText(c.title)}</strong><div class="meta">${safeText(c.subject)} · ${safeText(c.programme||"All programmes")} · ${safeText(c.shsClass)} · ${safeText(new Date(c.startsAt).toLocaleString())} · ${Number(c.durationMinutes)} minutes</div><p>${safeText(c.description||"")}</p><p class="meta">Built-in room: ${safeText(c.roomId||"Not assigned")}</p><button class="blue small" data-open-room="${safeText(c.roomId||"")}">Open lesson room</button>${c.meetingUrl?`<a href="${safeText(c.meetingUrl)}" target="_blank" rel="noopener noreferrer">External meeting link</a>`:""}</div><button class="danger small" data-delete-vclass="${safeText(c.id)}">Cancel</button></div>`).join("")||'<p class="muted">You have not scheduled any online classes yet.</p>'}
+  </section>`;
+}
+function teacherView(){
+ const mine=state.tasks.filter(t=>t.teacherId===view.user.id),ids=new Set(mine.map(t=>t.id)),subs=state.submissions.filter(s=>ids.has(s.taskId));
+ const tab=view.teacherTab||"dashboard";
+ let body="",section="";
+ const navButton=(key,label,desc,icon)=>`<button class="card" type="button" data-ttab="${key}" style="text-align:left;cursor:pointer;min-height:112px"><div style="font-size:1.45rem;margin-bottom:8px">${icon}</div><strong>${label}</strong><p class="muted" style="margin:6px 0 0">${desc}</p></button>`;
+ const back=(target="dashboard",label="Back to Dashboard")=>`<button class="secondary" type="button" data-ttab="${target}" style="margin-bottom:14px">← ${label}</button>`;
+ if(tab==="dashboard"){
+  body=`<section class="card"><h3>Teacher Dashboard</h3><div class="g2">
+   ${navButton("assessment","Task","Create tasks, view published tasks and check student submissions.","📝")}
+   ${navButton("announcements","Notifications","Publish announcements and read messages from school leadership.","🔔")}
+   ${navButton("library","Library","Upload and manage reading and learning resources for students.","📚")}
+   ${navButton("classroom","Virtual Chat Room","Schedule virtual classes, manage meeting rooms and attendance.","🎥")}
+  </div><div class="meta" style="margin-top:12px"><button class="secondary small" type="button" data-ttab="calendar">Academic Calendar</button> <button class="secondary small" type="button" data-ttab="subjects">My Subjects</button> <button class="secondary small" type="button" data-ttab="security">Account Settings</button></div></section>`;
+ } else if(tab==="assessment"){
+  body=`${back()}<section class="card"><h3>Task</h3><p class="muted">Choose what you want to do.</p><div class="g2">
+   ${navButton("create","Create Assessment","Prepare and publish a task for your students.","➕")}
+   ${navButton("tasks",`Published Tasks (${mine.length})`,"View or manage assessments you have published.","📄")}
+   ${navButton("submissions",`Student Submissions (${subs.length})`,"Review submitted work and download records.","📥")}
+  </div></section>`;
+ } else {
+  if(["create","tasks","submissions"].includes(tab))section="assessment";
+  if(["announcement-create","announcement-published","announcement-history","announcement-inbox"].includes(tab))section="announcements";
+  if(tab==="library")section="dashboard";
+  if(tab==="create")body=teacherSubjects(view.user).length?`<section class="card"><h3>Create &amp; Publish Task</h3>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="publish-form"><div class="g3"><div class="field"><label for="task-title">Task Title</label><input id="task-title" type="text" maxlength="120" required></div><div class="field"><label for="task-programme">Programme</label>${teacherProgrammeSelect(view.user,"task-programme")}</div><div class="field"><label for="task-subject">Subject</label><select id="task-subject">${teacherSubjectOptions(teacherProgrammes(view.user)[0]||"All programmes").map(s=>`<option>${safeText(s)}</option>`).join("")}</select></div><div class="field"><label for="task-class">SHS Class</label><select id="task-class">${CLASSES.map(c=>`<option>${c}</option>`).join("")}</select></div><div class="field"><label for="task-section">Section</label><select id="task-section">${SECTIONS.map(s=>`<option>${s}</option>`).join("")}</select></div></div><div class="g2"><div class="field"><label for="avail-hours">Availability (hours, 1–720)</label><input id="avail-hours" type="number" min="1" max="720" value="24" required></div><div class="field"><label for="timer-mins">Attempt timer (minutes, 1–300)</label><input id="timer-mins" type="number" min="1" max="300" value="20" required></div></div><div class="g2"><div class="field"><label for="questions">Questions (A–D options)</label><textarea id="questions" placeholder="1. Which arm of government makes laws?&#10;A) Executive&#10;B) Legislature&#10;C) Judiciary&#10;D) Civil Service&#10;&#10;2. What is separation of powers?&#10;A) Fusion of duties&#10;B) Division of state powers&#10;C) Rule by military&#10;D) One-party rule" required></textarea></div><div class="field"><label for="keys">Answer keys</label><textarea id="keys" placeholder="1. B&#10;2. B" required></textarea><p class="muted">Use numbered keys (1. B) or a simple sequence (B B C A).</p></div></div><button class="primary">Publish Task</button></form></section>`:`<section class="card"><div class="alert info">No subjects are assigned to this teacher account yet. Ask the administrator to create or update your account with the subjects you teach.</div></section>`;
+  if(tab==="tasks")body=`<section class="card"><h3>Published Tasks</h3>${mine.length?mine.map(t=>`<div class="task"><div><strong>${safeText(t.title)}</strong><div class="meta">${safeText(t.shsClass)} · ${safeText(t.programme||"All programmes")} · ${safeText(t.subject||"Subject not specified")} · ${safeText(t.section)} · ${(t.items||[]).length} questions · ${t.timerMinutes} min · ${expired(t)?"Expired":"Expires "+new Date(t.expiresAt).toLocaleString()}</div></div><button class="danger small" data-delete="${safeText(t.id)}">Delete</button></div>`).join(""):'<p class="muted">No tasks published yet.</p>'}</section>`;
+  if(tab==="submissions")body=`<section class="card"><div class="row" style="justify-content:space-between"><h3>Student Submissions</h3><button class="blue small" id="export">Download CSV</button></div>${subs.length?`<div class="table-wrap"><table><thead><tr><th>Student ID</th><th>Class</th><th>Section</th><th>Task</th><th>Score</th><th>Submitted</th></tr></thead><tbody>${subs.map(s=>`<tr><td>${safeText(s.studentId)}</td><td>${safeText(s.shsClass)}</td><td>${safeText(s.section)}</td><td>${safeText(s.taskTitle)}</td><td>${s.score}/${s.total}</td><td>${safeText(s.submittedAt)}</td></tr>`).join("")}</tbody></table></div>`:'<p class="muted">No submissions recorded yet.</p>'}</section>`;
+  if(tab==="announcements")body=`${back()}<section class="card"><h3>Notifications</h3><p class="muted">Create announcements, manage published messages and review archived announcements.</p><div class="g2">
+   ${navButton("announcement-create","Create Announcement","Write and publish a message to your students or staff.","✍️")}
+   ${navButton("announcement-published","Published Announcements","View and manage announcements currently published.","📢")}
+   ${navButton("announcement-history","Announcement History","Review announcements you have archived.","🗂️")}
+   ${navButton("announcement-inbox","Received Announcements","Read messages sent to teachers by the administrator and school heads.","📥")}
+   ${navButton("staff-documents","Staff Documents","Send documents to school leadership and receive documents from heads.","📎")}
+  </div></section>`;
+  if(tab==="announcement-create")body=`${back("announcements","Back to Announcement")}<section class="card"><h3>Create Announcement</h3>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="announcement-form"><div class="field"><label for="announcement-title">Announcement title</label><input id="announcement-title" type="text" maxlength="120" required placeholder="e.g. Mathematics revision class"></div><div class="field"><label for="announcement-message">Message</label><textarea id="announcement-message" maxlength="2000" required placeholder="Write your announcement..."></textarea></div><div class="field"><label for="announcement-class">Class</label><select id="announcement-class"><option value="All">All students (SHS 1–3)</option>${CLASSES.map(c=>`<option value="${c}">${c} only</option>`).join("")}</select><label for="announcement-audience">Audience</label><select id="announcement-audience"><option value="students">Students</option><option value="staff">Teachers and staff only</option></select><div class="field"><label for="announcement-subject">Subject (optional)</label><select id="announcement-subject"><option value="">All subjects</option>${allSubjects().map(x=>`<option>${safeText(x)}</option>`).join("")}</select></div></div><button class="primary">Publish Announcement</button></form></section>`;
+  if(tab==="announcement-published")body=`${back("announcements","Back to Announcement")}<section class="card"><h3>Published Announcements</h3>${state.announcements.filter(a=>(a.createdBy===view.user.id||a.audience==='staff')&&!a.archivedAt).map(a=>`<div class="task"><div><strong>${safeText(a.title)}</strong><div class="meta">${safeText(a.shsClass||"All classes")} · ${safeText(a.audience||"students")} · ${safeText(a.createdAt||"")}</div><p>${safeText(a.message)}</p></div>${a.createdBy===view.user.id?`<div class="actions"><button class="secondary small" data-archive-announcement="${safeText(a.id)}">Archive</button><button class="danger small" data-delete-announcement="${safeText(a.id)}">Delete</button></div>`:""}</div>`).join("")||'<p class="muted">No published announcements.</p>'}</section>`;
+  if(tab==="announcement-history")body=`${back("announcements","Back to Announcement")}<section class="card"><h3>Announcement History</h3><p class="muted">Archived announcements are kept here for reference and are no longer shown as current student notifications.</p>${state.announcements.filter(a=>a.createdBy===view.user.id&&a.archivedAt).map(a=>`<div class="task"><div><strong>${safeText(a.title)}</strong><div class="meta">Published: ${safeText(a.createdAt||"")} · Archived: ${safeText(a.archivedAt)}</div><p>${safeText(a.message)}</p></div><button class="secondary small" data-restore-announcement="${safeText(a.id)}">Restore</button></div>`).join("")||'<p class="muted">No archived announcements yet.</p>'}</section>`;
+  if(tab==="announcement-inbox"){const received=state.announcements.filter(a=>a.audience==="staff"&&a.createdBy!==view.user.id&&!a.archivedAt);body=`${back("announcements","Back to Notification")}<section class="card"><h3>Received Announcements</h3><p class="muted">Announcements sent to teachers and staff by the administrator, head of school, assistant heads or heads of department.</p>${received.map(a=>{const sender=state.users[a.createdBy];const read=Array.isArray(a.readBy)&&a.readBy.includes(view.user.id);const senderLabel=sender?`${sender.name} (${leadershipRoleLabel(sender.role)})`:"School leadership";return `<div class="task"><div><strong>${safeText(a.title)}</strong><div class="meta">From: ${safeText(senderLabel)} · ${safeText(a.createdAt||"")} · ${read?"Read":"Unread"}</div><p>${safeText(a.message).replace(/\n/g,"<br>")}</p></div>${read?`<span class="pill">Read</span>`:`<button class="primary small" data-read-announcement="${safeText(a.id)}">Mark as Read</button>`}</div>`}).join("")||'<p class="muted">No announcements have been sent to you yet.</p>'}</section>`;} 
+  if(tab==="staff-documents"){const heads=Object.values(state.users).filter(u=>isLeadershipRole(u.role));const docs=(state.staffDocuments||[]).filter(d=>d.from===view.user.id||d.to===view.user.id||(d.to==='all-teachers'&&view.user.role==='teacher')).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));body=`${back("announcements","Back to Notifications")}<section class="card"><h3>Send Documents to School Leadership</h3><form id="staff-document-form"><div class="field"><label>Recipient</label><select id="staff-document-recipient">${heads.map(h=>`<option value="${safeText(h.id)}">${safeText(h.name)} · ${safeText(leadershipRoleLabel(h.role))}</option>`).join("")}</select></div><div class="field"><label>Document title</label><input id="staff-document-title" maxlength="120" required></div><div class="field"><label>Message (optional)</label><textarea id="staff-document-message" maxlength="1000"></textarea></div><div class="field"><label>Choose document (PDF, Word, PowerPoint or image; max 2 MB)</label><input id="staff-document-file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp" required></div><button class="primary">Send Document</button></form></section><section class="card"><h3>Documents sent and received</h3>${docs.map(d=>`<div class="task"><div><strong>${safeText(d.title)}</strong><div class="meta">From ${safeText(d.fromName)} · To ${safeText(d.toName)} · ${safeText(d.sentAt)} · ${safeText(d.fileName)}</div><p>${safeText(d.message||"")}</p></div><a class="button-link" href="${safeText(d.dataUrl)}" download="${safeText(d.fileName)}">Download</a></div>`).join("")||'<p class="muted">No staff documents yet.</p>'}</section>`;}
+  if(tab==="library"){
+   const materials=(state.learningMaterials||[]).filter(m=>m.teacherId===view.user.id).sort((a,b)=>String(b.uploadedAt).localeCompare(String(a.uploadedAt)));
+   const programmes=teacherProgrammes(view.user);
+   body=`<section class="card"><h3>Library</h3><p class="muted">Upload notes, reading materials, presentations and other learning resources for your students. Choose the class, programme and subject that should receive each resource.</p>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="material-upload-form"><div class="g2"><div class="field"><label for="material-title">Material title</label><input id="material-title" maxlength="120" required placeholder="e.g. Citizenship revision notes"></div><div class="field"><label for="material-class">Class</label><select id="material-class"><option value="All">All classes</option>${CLASSES.map(c=>`<option value="${c}">${c}</option>`).join("")}</select></div><div class="field"><label for="material-programme">Programme</label><select id="material-programme"><option value="All programmes">All programmes</option>${programmes.map(p=>`<option value="${safeText(p)}">${safeText(p)}</option>`).join("")}</select></div><div class="field"><label for="material-subject">Subject</label><select id="material-subject">${teacherSubjects(view.user).map(x=>`<option value="${safeText(x)}">${safeText(x)}</option>`).join("")}</select></div></div><div class="field"><label for="material-description">Description / instructions</label><textarea id="material-description" maxlength="1000" placeholder="Briefly describe what students will learn from this material."></textarea></div><div class="field"><label for="material-file">Choose file (PDF, Word, PowerPoint, text or image; maximum 2 MB)</label><input id="material-file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,image/jpeg,image/png,image/webp" required></div><button class="primary">Upload Learning Material</button></form></section><section class="card"><h3>My Uploaded Materials (${materials.length})</h3>${materials.map(m=>`<div class="task"><div><strong>${safeText(m.title)}</strong><div class="meta">${safeText(m.subject)} · ${safeText(m.shsClass)} · ${safeText(m.programme)} · Uploaded ${safeText(m.uploadedAt)}</div><p>${safeText(m.description||"")}</p><span class="pill">${safeText(m.fileName)}</span></div><button class="danger small" data-delete-material="${safeText(m.id)}">Delete</button></div>`).join("")||'<p class="muted">You have not uploaded any learning materials yet.</p>'}</section>`;
+  }
+  if(tab==="classroom")body=classroomPanel()+meetingCentrePanel();
+  if(tab==="subjects")body=`<section class="card"><h3>My Teaching Subjects</h3><p class="muted">Tick the subjects you teach. Only these subjects will be available when you create assessments or schedule virtual classes. You can update this list if your teaching assignment changes.</p>${view.publishError?`<div class="alert error">${safeText(view.publishError)}</div>`:""}${view.publishSuccess?`<div class="alert success">${safeText(view.publishSuccess)}</div>`:""}<form id="teacher-subjects-form">${teacherSubjectChecks(teacherSubjects(view.user))}<button class="primary">Save My Subjects</button></form>${customSubjectForm("profile-custom")}</section>`;
+  if(tab==="security")body=`<section class="card" style="max-width:460px"><h3>Change Password</h3><p class="muted">Use at least 6 characters.</p>${view.pinError?`<div class="alert error">${safeText(view.pinError)}</div>`:""}${view.pinSuccess?`<div class="alert success">${safeText(view.pinSuccess)}</div>`:""}<form id="pin-change"><div class="field"><label for="old-pin">Current password</label><input id="old-pin" type="password" required></div><div class="field"><label for="new-pin">New password</label><input id="new-pin" type="password" required></div><div class="field"><label for="new-confirm">Confirm new password</label><input id="new-confirm" type="password" required></div><button class="primary">Update password</button></form></section>`;
+  body=`${back(section||"dashboard",section?"Back to Assessment":"Back to Dashboard")}${body}`;
+ }
+ return topbar()+cloudModal()+`<section class="card"><div><h2>${safeText(view.user.name)}</h2><p class="muted">Registered subjects: ${teacherSubjects(view.user).map(safeText).join(", ")||"No subjects assigned — contact the administrator."}</p></div></section>${body}`;
+}
+function studentView(){
+ const a=view.attempt;
+ if(a){
+  const t=state.tasks.find(x=>x.id===a.taskId);if(!t){view.attempt=null;return studentView()}
+  return topbar()+`<div class="alert info"><strong>Assessment mode is active.</strong> Your answers are saved on this device as you work. Copying, pasting, right-clicking and ordinary page navigation are restricted where the browser permits. Do not leave or refresh this page. A normal browser cannot completely lock your phone or prevent switching apps.</div><div class="timer"><span>${safeText(t.title)} · ${safeText(t.subject||"Subject not specified")} · ${safeText(t.shsClass)} · ${safeText(t.section)}</span><span>Time left: <span id="countdown">${duration(a.expiresAt-Date.now())}</span></span></div><form id="attempt-form">${t.items.map(q=>`<div class="question"><strong>${q.number}. ${safeText(q.question)}</strong>${["A","B","C","D"].map(k=>`<label class="option"><input type="radio" name="q${q.number}" value="${k}" ${a.answers[q.number]===k?"checked":""}><span><b>${k})</b> ${safeText(q.options[k])}</span></label>`).join("")}</div>`).join("")}<button class="primary large" ${view.submitting?"disabled":""}>Submit Task</button></form>`;
+ }
+ if(view.result){
+  const r=view.result;return topbar()+`<section class="card"><button class="secondary small" id="result-back">← Back to Assessment</button><h2>Score: ${r.score}/${r.total}</h2><p class="muted">${safeText(r.task.title)} · ${safeText(r.submittedAt)} ${r.auto?"(Auto-submitted when time ended)":""}</p></section><section class="card"><h3>Answer Review</h3>${r.details.map(d=>`<div class="review ${d.ok?"correct":"wrong"}"><strong>${d.number}. ${safeText(d.question)}</strong><p>Your answer: <b>${d.chosen?safeText(d.chosen+") "+d.options[d.chosen]):"No answer"}</b></p><p>Correct answer: <b>${safeText(d.correct+") "+d.options[d.correct])}</b></p></div>`).join("")}</section>`;
+ }
+ const availableSubjects=subjectsForProgramme(view.user.programme||"General Arts",view.user.shsClass||"SHS 1");
+ const announcements=state.announcements.filter(a=>!a.archivedAt&&(!a.audience||a.audience==='students'||a.audience==='all_students')&&(a.shsClass==="All"||a.shsClass===view.user.shsClass)&&(!a.subject||availableSubjects.includes(a.subject)));
+ const virtualClasses=(state.virtualClasses||[]).filter(c=>c.shsClass===view.user.shsClass&&(c.programme==="All programmes"||!c.programme||c.programme===(view.user.programme||"General Arts"))&&availableSubjects.includes(c.subject)).sort((a,b)=>String(a.startsAt).localeCompare(String(b.startsAt)));
+ const calendar=(state.calendarEvents||[]).filter(e=>(e.shsClass==="All"||e.shsClass===view.user.shsClass)&&e.eventDate>=new Date().toISOString().slice(0,10)).sort((a,b)=>a.eventDate.localeCompare(b.eventDate));
+ const studentPhoto=view.user.photoData||state.users[view.user.id]?.photoData||"";
+ const page=view.studentPage||"dashboard";
+ const back=`<button class="secondary small" type="button" data-student-back>← Back to Dashboard</button>`;
+ const profile=`<section class="card"><div class="row" style="align-items:center;gap:16px"><div>${studentPhoto?`<img src="${safeText(studentPhoto)}" alt="${safeText(view.user.name)} passport photograph" style="width:112px;height:132px;object-fit:cover;border:2px solid var(--border);border-radius:8px">`:`<div class="pill">No passport photograph uploaded</div>`}</div><div><h2 style="margin:0">${safeText(view.user.name)}</h2><p class="muted">Student account · ${view.user.graduated?"Completed / Graduated":safeText(view.user.shsClass)} · ${safeText(view.user.programme||"General Arts")}</p></div></div></section>`;
+ if(page==="dashboard") return topbar()+profile+`<section class="card"><h2>Dashboard</h2><div class="g2"><button class="primary large" data-student-page="assessment">Assessment</button><button class="blue large" data-student-page="notification">Notification</button><button class="secondary large" data-student-page="academics">Academic Information</button><button class="secondary large" data-student-page="chatroom">Chat Room</button><button class="secondary large" data-student-page="library">Library</button></div></section>`;
+ const heading={assessment:"Assessment",notification:"Notification",academics:"Academic Information",chatroom:"Chat Room"}[page]||"Dashboard";
+ let content="";
+ if(page==="assessment"){
+  const tasks=state.tasks.filter(t=>!view.user.graduated&&t.shsClass===view.user.shsClass&&(t.programme==="All programmes"||!t.programme||t.programme===(view.user.programme||"General Arts"))&&availableSubjects.includes(t.subject)&&(view.studentSubject==="All Subjects"||t.subject===view.studentSubject)&&(LEGACY_SECTION_NAMES[t.section]||t.section)===view.studentSection&&!expired(t));
+  content=`<section class="card"><h3>Assessment Types</h3><nav class="tabs">${SECTIONS.map(s=>`<button class="tab ${view.studentSection===s?"active":""}" data-stab="${s}">${s}</button>`).join("")}</nav><div class="field"><label for="subject-switch">Subject</label><select id="subject-switch"><option ${view.studentSubject==="All Subjects"?"selected":""}>All Subjects</option>${availableSubjects.map(s=>`<option ${s===view.studentSubject?"selected":""}>${safeText(s)}</option>`).join("")}</select></div></section>${view.notice?`<div class="alert error">${safeText(view.notice)}</div>`:""}<section class="card"><h3>${safeText(view.studentSection)} · ${safeText(view.user.shsClass)}</h3>${tasks.length?tasks.map(t=>{const done=completed(view.user.id,t.id),sub=state.submissions.find(s=>s.studentId===view.user.id&&s.taskId===t.id);return `<div class="task"><div><strong>${safeText(t.title)}</strong><div class="meta">${safeText(t.subject||"Subject not specified")} · ${t.items.length} questions · ${t.timerMinutes} min · Available until ${new Date(t.expiresAt).toLocaleString()}</div></div>${done?`<span class="pill online">Completed (${sub?sub.score+"/"+sub.total:"Submitted"})</span>`:`<button class="primary small" data-start="${safeText(t.id)}">Start</button>`}</div>`}).join(""):'<p class="muted">No active tasks are available in this section.</p>'}</section>`;
+ }else if(page==="notification"){
+  content=`<section class="card"><h3>Announcements</h3>${announcements.map(a=>`<div class="alert info"><strong>${safeText(a.title)}</strong><div>${safeText(a.message).replace(/\n/g,"<br>")}</div><div class="meta">Posted: ${safeText(a.createdAt)}</div></div>`).join("")||'<p class="muted">No notifications available.</p>'}</section>`;
+ }else if(page==="library"){
+  const materials=(state.learningMaterials||[]).filter(m=>(m.shsClass==="All"||m.shsClass===view.user.shsClass)&&(m.programme==="All programmes"||m.programme===(view.user.programme||"General Arts"))&&availableSubjects.includes(m.subject)).sort((a,b)=>String(b.uploadedAt).localeCompare(String(a.uploadedAt)));
+  content=`<section class="card"><h3>Reading &amp; Learning Materials</h3><p class="muted">Access notes, presentations and other learning resources uploaded by your teachers for your class, programme and subjects.</p>${materials.map(m=>`<div class="task"><div><strong>${safeText(m.title)}</strong><div class="meta">${safeText(m.subject)} · ${safeText(m.fileName)} · Uploaded ${safeText(m.uploadedAt)}</div><p>${safeText(m.description||"")}</p><span class="pill">${safeText(m.teacherName||"Teacher")}</span></div><a class="button-link" href="${safeText(m.dataUrl)}" download="${safeText(m.fileName)}" target="_blank" rel="noopener noreferrer">Open / Download</a></div>`).join("")||'<p class="muted">No learning materials have been uploaded for your class and subjects yet.</p>'}</section>`;
+ }else if(page==="academics"){
+  content=studentPerformancePanel(view.user.id)+studentTranscriptPanel(view.user)+`<section class="card"><h3>Upcoming Academic Calendar</h3>${calendar.map(e=>`<div class="alert info"><strong>${safeText(e.title)}</strong><div>${safeText(e.eventDate)} · ${safeText(e.type)} · ${safeText(e.shsClass)}</div><div>${safeText(e.description).replace(/\n/g,"<br>")}</div></div>`).join("")||'<p class="muted">No upcoming academic calendar events.</p>'}</section>`;
+ }else if(page==="chatroom"){
+  const rooms=(state.meetings||[]).filter(m=>m.roomId&&(m.audience==="All"||m.audience==="Students"||m.audience===view.user.shsClass)).sort((a,b)=>String(a.when).localeCompare(String(b.when)));
+  content=`<section class="card"><h3>Virtual Classes</h3>${virtualClasses.map(c=>{const start=new Date(c.startsAt),past=start.getTime()+Number(c.durationMinutes)*60000<Date.now();return `<div class="task"><div><strong>${safeText(c.title)}</strong><div class="meta">${safeText(c.subject)} · ${safeText(c.shsClass)} · ${safeText(start.toLocaleString())} · ${Number(c.durationMinutes)} minutes</div><p>${safeText(c.description||"")}</p></div>${past?'<span class="pill">Class ended</span>':`<button class="primary small" data-open-room="${safeText(c.roomId||"")}" ${!c.roomId?"disabled":""}>Join Class</button>`}</div>`}).join("")||'<p class="muted">No virtual classes scheduled.</p>'}</section><section class="card"><h3>Meeting Rooms</h3>${rooms.map(m=>`<div class="task"><div><strong>${safeText(m.title)}</strong><div class="meta">${safeText(new Date(m.when).toLocaleString())} · Room ${safeText(m.roomId)}</div><p>${safeText(m.agenda||"")}</p></div><button class="blue small" data-open-room="${safeText(m.roomId)}">Join Room</button></div>`).join("")||'<p class="muted">No meeting rooms scheduled.</p>'}<div id="meeting-room-stage"></div></section>`;
+ }
+ return topbar()+`<section class="card"><div class="row" style="justify-content:space-between;align-items:center">${back}<h2>${heading}</h2></div></section>${content}`;
+}
+function forcePasswordView(){return topbar()+cloudModal()+`<section class="card home" style="text-align:left"><h2>Set a new password</h2><p class="muted">The administrator reset your password. Create a new password to continue.</p>${view.error?`<div class="alert error">${safeText(view.error)}</div>`:""}<form id="forced-password-form"><div class="field"><label for="forced-new-password">New password</label><input id="forced-new-password" type="password" minlength="8" maxlength="8" autocomplete="new-password" required></div><div class="field"><label for="forced-confirm-password">Confirm new password</label><input id="forced-confirm-password" type="password" minlength="8" maxlength="8" autocomplete="new-password" required></div><button class="primary large">Save new password</button></form></section>`}
+
+function meetingCentrePanel(){
+ const rooms=(state.meetings||[]).filter(m=>m.roomId).sort((a,b)=>String(a.when).localeCompare(String(b.when)));
+ const canHost=['admin','teacher','head','assistant_head','assistant_admin','hod'].includes(view.user?.role);
+ return `<section class="card" id="meeting-centre"><h2>🎥 Virtual Chat Room</h2><p class="muted">Create school meeting rooms, share room codes and let participants open the room interface. Live cross-device audio/video will activate after the portal is connected to Firebase and WebRTC services.</p>
+ ${canHost?`<form id="room-create-form"><div class="g2"><div class="field"><label>Meeting title</label><input id="room-title" required maxlength="100" placeholder="Staff meeting / Mathematics lesson"></div><div class="field"><label>Date and time</label><input id="room-date" type="datetime-local" required></div><div class="field"><label>Audience</label><select id="room-audience"><option value="All">All portal users</option><option value="Staff">Teachers and school leadership</option><option value="Students">Students</option><option value="SHS 1">SHS 1</option><option value="SHS 2">SHS 2</option><option value="SHS 3">SHS 3</option></select></div><div class="field"><label>Duration (minutes)</label><input id="room-duration" type="number" min="15" max="300" value="60" required></div></div><div class="field"><label>Agenda / description</label><textarea id="room-agenda" maxlength="1000" placeholder="What will the meeting cover?"></textarea></div><button class="primary">Create meeting room</button></form>`:''}
+ <h3>Scheduled meeting rooms</h3>${rooms.map(m=>`<div class="task"><div><strong>${safeText(m.title)}</strong><div class="meta">${safeText(new Date(m.when).toLocaleString())} · ${safeText(m.audience||'All')} · ${Number(m.duration||60)} minutes · Room ${safeText(m.roomId)}</div><p>${safeText(m.agenda||'')}</p></div><div class="actions"><button class="blue small" data-open-room="${safeText(m.roomId)}">Open room</button>${canHost&&m.createdBy===view.user.id?`<button class="danger small" data-close-room="${safeText(m.roomId)}">Cancel</button>`:''}</div></div>`).join('')||'<p class="muted">No built-in meeting rooms have been scheduled yet.</p>'}
+ <div id="meeting-room-stage"></div></section>`;
+}
+
+function render(){
+ const app=$("app");if(!app)return;
+ app.innerHTML=view.screen==="force-password"?forcePasswordView():view.screen==="home"?home():view.screen==="login"?login():view.screen==="teacher"?teacherView():view.screen==="admin"?adminView():studentView();
+ if(view.user && view.screen==="admin") app.innerHTML += meetingCentrePanel();
+ bind();
+}
+function logout(){
+ if(view.attempt){alert("You cannot log out while an assessment is in progress. Submit your answers or wait for the timer to end.");return;}
+ clearTimer();view.screen="home";view.registrationMode=false;view.role=null;view.user=null;view.pending=null;view.attempt=null;view.result=null;view.notice="";render();
+}
+async function unifiedLogin(e){
+ e.preventDefault();
+ const rawName=$("login-username").value.trim().replace(/\s+/g," "),password=$("login-password").value;
+ if(rawName.toUpperCase()==="AD"){
+  const adminRecord=state.users.AD;
+  const savedAdminPassword=state.settings?.adminPassword||adminRecord?.pin||ADMIN_PASSWORD;
+  if(password!==savedAdminPassword){view.error="Incorrect administrator password.";render();return}
+  let admin=adminRecord;if(!admin){admin={id:"AD",role:"admin",name:state.settings?.adminName||"Administrator",pin:savedAdminPassword,createdAt:new Date().toISOString()};state.users.AD=admin;state.settings.adminCreated=true;await persist()}
+  const adminName=state.settings?.adminName||admin.name||"Administrator";
+  view.user={id:"AD",role:"admin",name:adminName};addAudit("Successful login",`admin: ${adminName}`);await persist();view.screen="admin";view.error="";view.teacherTab="overview";render();return;
+ }
+ const parsed=normalizeFullName(rawName);
+ if(!parsed.ok){view.error=parsed.error;render();return}
+ if(password.length!==8||! /^[ST]\d{7}$/.test(password)){view.error="Password must be S or T followed by exactly seven digits.";render();return}
+ const account=findAccountByName(parsed.name);
+ if(!account){view.error="Account not found. If this is your first time, tap Create Account.";render();return}
+ const role=account.role,expectedPrefix=role==="student"?"S":"T";
+ if(password[0]!==expectedPrefix){view.error=role==="student"?"Student passwords must start with S followed by seven digits.":"Teacher passwords must start with T followed by seven digits.";render();return}
+ if(account.suspended){view.error="This account has been suspended. Please contact the administrator.";render();return}
+ if(password!==account.pin){view.error="Incorrect password.";render();return}
+ if(role==="student"){account.shsClass=account.shsClass||$("login-class").value;account.programme=account.programme||$("login-programme").value;await persist()}
+ view.user={id:account.id,role:account.role,name:account.name,shsClass:account.shsClass||"SHS 1",programme:account.programme||"General Arts",photoData:account.photoData||"",graduated:!!account.graduated};
+ addAudit("Successful login",`${account.role}: ${account.name}`);await persist();
+ if(account.mustChangePassword){view.screen="force-password";view.error="";render();return}
+ view.registrationMode=false;view.screen=isLeadershipRole(account.role)?"admin":account.role;view.error="";view.info="";view.pending=null;view.result=null;view.notice="";view.teacherTab=account.role==="admin"?"overview":isLeadershipRole(account.role)?"records":"dashboard";view.studentSection="Class Assessment";view.studentSubject="All Subjects";view.studentPage="dashboard";
+ if(account.role==="student"){try{const saved=JSON.parse(storageGet(ACTIVE_ATTEMPT_KEY)||"null");if(saved&&saved.studentId===account.id&&saved.expiresAt>Date.now()&&state.tasks.some(t=>t.id===saved.taskId)&&!completed(account.id,saved.taskId)){view.attempt={taskId:saved.taskId,studentId:account.id,answers:saved.answers||{},expiresAt:saved.expiresAt,timer:null};}}catch(_){storageRemove(ACTIVE_ATTEMPT_KEY)}}
+ render();if(view.attempt)resumeAttemptTimer();
+}
+async function createUserAccount(){
+ if(registrationBusy)return;
+ const submitButton=$("create-account");
+ const showRegistrationMessage=(message,isSuccess=false)=>{
+  view.error=isSuccess?"":message;
+  const box=$("registration-message");
+  if(box){box.textContent=message;box.className="alert "+(isSuccess?"success":"error");}
+ };
+ const parsed=normalizeFullName($("login-username")?.value||"");
+ const password=$("login-password")?.value||"";
+ const confirm=$("confirm-password")?.value||"";
+ if(!parsed.ok){showRegistrationMessage(parsed.error);return}
+ if(password.length!==8||! /^[ST]\d{7}$/.test(password)){
+  showRegistrationMessage("Use S followed by seven digits for a student, or T followed by seven digits for a teacher.");return;
+ }
+ if(password!==confirm){showRegistrationMessage("The passwords do not match. Enter and confirm the same password.");return}
+ if(findAccountByName(parsed.name)){showRegistrationMessage("An account with this full name already exists. Please log in instead.");return}
+
+ const role=password[0]==="S"?"student":"teacher",id=parsed.name;
+ let photoData="";
+ let selectedTeacherSubjects=[];
+ if(role==="teacher"){
+  selectedTeacherSubjects=[...document.querySelectorAll('input[name="teacher-subject"]:checked')]
+   .map(x=>x.value).filter(x=>allSubjects().includes(x));
+  const customName=$("register-custom-name")?.value.trim();
+  const customProgramme=$("register-custom-programme")?.value;
+  if(customName){
+   const clean=customName.replace(/\s+/g," ");
+   if(clean.length<2||/[<>]/.test(clean)){showRegistrationMessage("Enter a valid subject name.");return}
+   const exists=customSubjects().some(x=>x.name.toLowerCase()===clean.toLowerCase()&&x.programme===customProgramme);
+   if(!exists)state.customSubjects.push({name:clean,programme:customProgramme,createdBy:parsed.id,createdAt:new Date().toISOString()});
+   if(!selectedTeacherSubjects.includes(clean))selectedTeacherSubjects.push(clean);
+  }
+  if(!selectedTeacherSubjects.length){
+   showRegistrationMessage("Tick at least one subject or add a new subject before creating your account.");return;
+  }
+ }
+ if(role==="student"){
+  const file=$("student-photo")?.files?.[0];
+  if(!file){showRegistrationMessage("Please upload a passport photograph before creating a student account.");return}
+  if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5*1024*1024){
+   showRegistrationMessage("Passport photo must be JPG, PNG or WebP and no larger than 5 MB.");return;
+  }
+  try{photoData=await compressPassportPhoto(file)}
+  catch(err){showRegistrationMessage("The passport photo could not be processed. Please choose another image.");return}
+ }
+ const email=String($("registration-email")?.value||"").trim().toLowerCase();
+ if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){showRegistrationMessage("Enter a valid email address for your account.");return}
+ const account={id,role,name:parsed.name,pin:password,email,createdAt:new Date().toISOString()};
+ if(role==="student"){
+  account.shsClass=$("login-class")?.value||"SHS 1";
+  account.programme=$("login-programme")?.value||"General Arts";
+  account.photoData=photoData;
+ }
+ if(role==="teacher")account.subjects=selectedTeacherSubjects;
+
+ registrationBusy=true;
+ if(submitButton){submitButton.disabled=true;submitButton.textContent="Creating account...";}
+ try{
+  state.users[id]=account;
+  addAudit("Account created",`${role}: ${parsed.name}`);
+  saveLocal(); // Save immediately on this device before attempting cloud sync.
+  await persist();
+  view.error="";
+  render();
+  view.error="";
+  const successBox=document.createElement("div");
+  successBox.className="alert success";
+  successBox.textContent="Account created successfully. You can now log in with your full name and password.";
+  const form=$("login-form");
+  if(form)form.parentNode.insertBefore(successBox,form);
+ }catch(err){
+  // Keep the entered form values in place so the user can retry without starting over.
+  showRegistrationMessage("The account could not be saved. Your details are still on the form. Please check your connection and try again.");
+  console.error("Account registration failed:",err);
+ }finally{
+  registrationBusy=false;
+  const button=$("create-account");
+  if(button){button.disabled=false;button.textContent="Create Account";}
+ }
+}
+function compressPassportPhoto(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onerror=()=>reject(new Error("Read failed"));reader.onload=()=>{
+   const img=new Image();img.onerror=()=>reject(new Error("Image failed"));img.onload=()=>{
+    const maxW=480,maxH=600,scale=Math.min(1,maxW/img.width,maxH/img.height),canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+    const ctx=canvas.getContext("2d");if(!ctx){reject(new Error("Canvas unavailable"));return}
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL("image/jpeg",0.82));
+   };img.src=reader.result;
+  };reader.readAsDataURL(file);
+ });
+}
+
+async function publish(e){
+ e.preventDefault();const title=$("task-title").value.trim(),hours=Number($("avail-hours").value),mins=Number($("timer-mins").value);
+ if(!title){view.publishError="Enter a task title.";render();return}
+ const selectedProgramme=$("task-programme").value,selectedSubject=$("task-subject").value;if(!teacherSubjectOptions(selectedProgramme,view.user,$("task-class").value).includes(selectedSubject)){view.publishError="You can publish only subjects assigned to your teacher account.";render();return}
+ if(!Number.isInteger(hours)||hours<1||hours>720||!Number.isInteger(mins)||mins<1||mins>300){view.publishError="Availability must be 1–720 hours and timer 1–300 minutes.";render();return}
+ const q=parseQuestions($("questions").value);if(!q.ok){view.publishError=q.error;render();return}
+ const k=parseKeys($("keys").value,q.questions.length);if(!k.ok){view.publishError=k.error;render();return}
+ const now=Date.now(),task={id:"task_"+now+"_"+crypto.randomUUID().slice(0,8),teacherId:view.user.id,targetStudentIds:Object.values(state.users).filter(u=>u.role==="student"&&(u.shsClass||"SHS 1")===$("task-class").value&&(u.programme||"General Arts")===$("task-programme").value).map(u=>u.id),title,programme:$("task-programme").value,shsClass:$("task-class").value,section:$("task-section").value,subject:$("task-subject").value,availHours:hours,timerMinutes:mins,createdAt:now,expiresAt:now+hours*3600000,items:q.questions.map((x,i)=>({number:i+1,question:x.text,options:x.options,answer:k.keys[i]}))};
+ state.tasks.unshift(task);addAudit("Assessment published",`${title} · ${task.programme} · ${task.subject} · ${task.shsClass} · ${task.section}`);await persist();view.publishError="";view.publishSuccess=`Published "${title}" for ${task.subject}, ${task.shsClass} (${task.section}) with ${task.items.length} questions.`;render();
+}
+async function publishAnnouncement(e){
+ e.preventDefault();const title=$("announcement-title").value.trim(),message=$("announcement-message").value.trim(),shsClass=$("announcement-class").value,audience=$("announcement-audience")?.value||"students";
+ if(!title||!message){view.publishError="Enter both an announcement title and message.";render();return}
+ state.announcements.unshift({id:"ann_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),title,message,shsClass,createdAt:new Date().toLocaleString(),createdBy:view.user.id,audience,subject:$("announcement-subject")?.value||""});
+ addAudit("Announcement published",`${title} · Audience: ${shsClass}`);await persist();view.publishError="";view.publishSuccess="Announcement published successfully.";view.teacherTab="announcement-published";render();
+}
+async function submitAttempt(auto=false){
+ if(view.submitting||!view.attempt||!view.user)return;
+ view.submitting=true;clearTimer();const attempt=view.attempt,student=view.user;
+ const task=state.tasks.find(t=>t.id===attempt.taskId);
+ if(!task){view.attempt=null;view.submitting=false;render();return}
+ if(completed(student.id,task.id)){view.attempt=null;view.submitting=false;view.notice="This task has already been submitted.";render();return}
+ const details=task.items.map(q=>({number:q.number,question:q.question,options:q.options,chosen:attempt.answers[q.number]||"",correct:q.answer,ok:(attempt.answers[q.number]||"")===q.answer}));
+ const score=details.filter(d=>d.ok).length,submittedAt=new Date().toLocaleString();
+ state.submissions.unshift({id:"sub_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),taskId:task.id,taskTitle:task.title,section:task.section,subject:task.subject||"",shsClass:task.shsClass,studentId:student.id,score,total:task.items.length,autoSubmitted:auto,submittedAt});
+ addAudit("Assessment submitted",`${student.id} · ${task.title} · Score ${score}/${task.items.length}`);view.attempt=null;storageRemove(ACTIVE_ATTEMPT_KEY);await persist();view.result={task,score,total:task.items.length,auto,submittedAt,details};view.submitting=false;render();
+}
+function saveActiveAttempt(){
+ if(!view.attempt||!view.user)return;
+ storageSet(ACTIVE_ATTEMPT_KEY,JSON.stringify({taskId:view.attempt.taskId,studentId:view.user.id,answers:view.attempt.answers,expiresAt:view.attempt.expiresAt}));
+}
+function requestExamFullscreen(){
+ const el=document.documentElement;
+ if(document.fullscreenElement||!el.requestFullscreen)return;
+ el.requestFullscreen().catch(()=>{/* Fullscreen may be blocked until a user gesture or unsupported on this device. */});
+}
+function resumeAttemptTimer(){
+ if(!view.attempt)return;
+ requestExamFullscreen();
+ clearTimer();
+ view.attempt.timer=setInterval(()=>{if(!view.attempt)return;const left=view.attempt.expiresAt-Date.now();const el=$("countdown");if(el)el.textContent=duration(left);if(left<=0)submitAttempt(true)},500);
+}
+function startTask(id){
+ const t=state.tasks.find(x=>x.id===id);
+ if(!t||expired(t)){view.notice="This task is no longer available.";render();return}
+ if(completed(view.user.id,id)){view.notice="You have already submitted this task.";render();return}
+ const now=Date.now(),end=Math.min(now+(Number(t.timerMinutes)||15)*60000,Number(t.expiresAt));
+ view.attempt={taskId:id,studentId:view.user.id,answers:Object.fromEntries(t.items.map(q=>[q.number,""])),expiresAt:end,timer:null};storageSet(ACTIVE_ATTEMPT_KEY,JSON.stringify({taskId:id,studentId:view.user.id,answers:view.attempt.answers,expiresAt:end}));view.result=null;view.notice="";render();requestExamFullscreen();
+ resumeAttemptTimer();
+}
+function exportCsv(){
+ const ids=new Set(state.tasks.filter(t=>t.teacherId===view.user.id).map(t=>t.id));
+ const rows=state.submissions.filter(s=>ids.has(s.taskId)),headers=["Student ID","SHS Class","Subject","Section","Task Title","Score","Total Questions","Percentage","Submitted At"];
+ const csv=[headers,...rows.map(r=>[r.studentId,r.shsClass,r.subject||"",r.section,r.taskTitle,r.score,r.total,r.total?(r.score/r.total*100).toFixed(1)+"%":"0%",r.submittedAt])].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
+ const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="bosec_submissions.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function bind(){
+ $("material-upload-form")?.addEventListener("submit",async e=>{
+  e.preventDefault();
+  if(view.user?.role!=="teacher")return;
+  const title=$("material-title").value.trim(),shsClass=$("material-class").value,programme=$("material-programme").value,subject=$("material-subject").value,description=$("material-description").value.trim(),file=$("material-file").files?.[0];
+  if(!title||!file){view.publishError="Enter a title and choose a file.";render();return;}
+  if(!teacherSubjects(view.user).includes(subject)){view.publishError="You can upload materials only for subjects assigned to your account.";render();return;}
+  if(file.size>2*1024*1024){view.publishError="The file is larger than 2 MB. Choose a smaller file.";render();return;}
+  const allowed=/\.(pdf|doc|docx|ppt|pptx|txt|jpg|jpeg|png|webp)$/i;
+  if(!allowed.test(file.name)){view.publishError="Unsupported file type. Upload PDF, Word, PowerPoint, text or image files.";render();return;}
+  const reader=new FileReader();reader.onerror=()=>{view.publishError="The selected file could not be read.";render();};reader.onload=async()=>{
+   const id="material_"+Date.now()+"_"+Math.random().toString(36).slice(2,8);
+   state.learningMaterials=Array.isArray(state.learningMaterials)?state.learningMaterials:[];
+   state.learningMaterials.unshift({id,title,description,shsClass,programme,subject,fileName:file.name,fileType:file.type||"application/octet-stream",dataUrl:String(reader.result),teacherId:view.user.id,teacherName:view.user.name,uploadedAt:new Date().toLocaleString(),createdAt:new Date().toISOString()});
+   addAudit("Learning material uploaded",`${title} · ${subject} · ${shsClass}`);
+   try{await persist();view.publishError="";view.publishSuccess="Learning material uploaded and made available to the selected students.";render();}
+   catch(err){view.publishError="The material could not be saved. The file may be too large for the current browser storage or cloud settings.";render();}
+  };reader.readAsDataURL(file);
+ });
+ document.querySelectorAll("[data-delete-material]").forEach(b=>b.addEventListener("click",async()=>{const item=(state.learningMaterials||[]).find(m=>m.id===b.dataset.deleteMaterial);if(!item||item.teacherId!==view.user?.id)return;if(!confirm("Delete this learning material? Students will no longer be able to access it."))return;state.learningMaterials=state.learningMaterials.filter(m=>m.id!==item.id);addAudit("Learning material deleted",item.title);await persist();render();}));
+ $("room-create-form")?.addEventListener("submit",async e=>{e.preventDefault();const title=$("room-title").value.trim(),when=$("room-date").value,audience=$("room-audience").value,duration=Number($("room-duration").value),agenda=$("room-agenda").value.trim(),dt=new Date(when);if(!title||!Number.isFinite(dt.getTime())||dt.getTime()<Date.now()-60000||!Number.isInteger(duration)||duration<15||duration>300){alert("Enter a valid future date and a duration from 15 to 300 minutes.");return}const roomId="RM"+Math.random().toString(36).slice(2,8).toUpperCase();state.meetings.unshift({id:"meeting_"+Date.now(),roomId,title,when:dt.toISOString(),audience,duration,agenda,createdBy:view.user.id,createdAt:new Date().toISOString()});addAudit("Built-in meeting room created",`${title} · ${roomId}`);await persist();render()});
+ document.querySelectorAll("[data-open-room]").forEach(b=>b.addEventListener("click",()=>{const m=(state.meetings||[]).find(x=>x.roomId===b.dataset.openRoom);if(!m)return;if(view.user?.role==="student"&&m.audience!=="All"&&m.audience!=="Students"&&m.audience!==view.user.shsClass){alert("This meeting room is not assigned to your class.");return}const stage=$("meeting-room-stage");if(!stage)return;stage.innerHTML=`<section class="card"><h3>${safeText(m.title)} · Room ${safeText(m.roomId)}</h3><p class="muted">${safeText(m.agenda||'School virtual meeting')}</p><div class="alert info">Preview mode: this device can show its own camera preview. Other participants will not receive audio/video until Firebase signalling and WebRTC are configured.</div><video id="room-local-video" autoplay muted playsinline style="width:100%;max-height:300px;background:#111;border-radius:12px"></video><p id="room-media-status" class="muted">Camera and microphone are off.</p><div class="actions"><button class="primary" id="room-camera">Turn camera on</button><button class="blue" id="room-mic">Enable microphone</button><button class="danger" id="room-leave">Leave room</button></div><div class="field"><label>Room chat (local preview only)</label><div id="room-chat-log" class="task">Chat messages will appear here during the connected version.</div><input id="room-chat-input" placeholder="Type a message"><button class="blue small" id="room-chat-send">Send preview message</button></div></section>`;
+ let stream=null,camera=false,mic=false;const status=$("room-media-status"),video=$("room-local-video");async function updateMedia(){if(!navigator.mediaDevices?.getUserMedia){status.textContent="This browser does not support camera/microphone preview.";return}try{if(!stream&&(camera||mic))stream=await navigator.mediaDevices.getUserMedia({video:camera,audio:mic});else if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;if(camera||mic)stream=await navigator.mediaDevices.getUserMedia({video:camera,audio:mic})}if(video)video.srcObject=stream;status.textContent=`Camera ${camera?'on':'off'} · Microphone ${mic?'on':'off'} (local device only).`}catch(err){camera=false;mic=false;status.textContent="Permission denied or device unavailable. Check browser permissions.";if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null}}
+ $("room-camera").onclick=async()=>{camera=!camera;await updateMedia();$("room-camera").textContent=camera?"Turn camera off":"Turn camera on"};$("room-mic").onclick=async()=>{mic=!mic;await updateMedia();$("room-mic").textContent=mic?"Mute microphone":"Enable microphone"};$("room-leave").onclick=()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stage.innerHTML=""};$("room-chat-send").onclick=()=>{const input=$("room-chat-input"),log=$("room-chat-log");if(input.value.trim()){const line=document.createElement("p");line.textContent=view.user.name+": "+input.value.trim();log.appendChild(line);input.value=""}};stage.scrollIntoView({behavior:"smooth",block:"start"});}));
+ document.querySelectorAll("[data-close-room]").forEach(b=>b.addEventListener("click",async()=>{const m=(state.meetings||[]).find(x=>x.roomId===b.dataset.closeRoom);if(!m||m.createdBy!==view.user.id)return;if(!confirm("Cancel this meeting room?"))return;state.meetings=state.meetings.filter(x=>x.roomId!==m.roomId);addAudit("Built-in meeting room cancelled",m.title);await persist();render()}));
+
+ $("academic-record-search")?.addEventListener("input",e=>{
+  const q=String(e.target.value||'').trim().toLowerCase();
+  document.querySelectorAll("#academic-record-list details.task").forEach(card=>{card.hidden=!card.textContent.toLowerCase().includes(q)});
+ });
+ $("logout")?.addEventListener("click",logout);
+ $("login-form")?.addEventListener("submit",unifiedLogin);
+ $("create-account")?.addEventListener("click",()=>{
+  if(!view.registrationMode){
+   view.registrationMode=true;view.error="";render();return;
+  }
+  createUserAccount();
+ });
+ $("cancel-registration")?.addEventListener("click",()=>{view.registrationMode=false;view.error="";render()});
+ $("forced-password-form")?.addEventListener("submit",async e=>{e.preventDefault();const u=state.users[view.user?.id],n=$("forced-new-password").value,c=$("forced-confirm-password").value;if(!u){view.error="Your account could not be found. Please log in again.";view.screen="home";view.user=null;render();return}if(!validPin(n,u.role)){view.error=u.role==="student"?"Student password must be S followed by seven digits.":"Teacher password must be T followed by seven digits.";render();return}if(n!==c){view.error="The passwords do not match.";render();return}u.pin=n;u.mustChangePassword=false;await persist();view.screen=isLeadershipRole(u.role)?"admin":u.role;view.error="";view.teacherTab=u.role==="admin"?"overview":isLeadershipRole(u.role)?"records":"dashboard";render()});
+ $("admin-profile-form")?.addEventListener("submit",async e=>{e.preventDefault();if(view.user?.role!=="admin")return;const name=$("admin-display-name").value.trim().replace(/\s+/g," "),current=$("admin-current-password").value,next=$("admin-new-password").value,confirmNext=$("admin-confirm-password").value,stored=state.settings?.adminPassword||state.users.AD?.pin||ADMIN_PASSWORD;if(name.length<2){view.publishError="Enter a valid administrator name.";render();return}if(current!==stored){view.publishError="The current password is incorrect.";render();return}if(next.length<8){view.publishError="The new password must contain at least 8 characters.";render();return}if(next!==confirmNext){view.publishError="The new password and confirmation do not match.";render();return}state.settings=state.settings||{};state.settings.adminName=name;state.settings.adminPassword=next;if(state.users.AD){state.users.AD.name=name;state.users.AD.pin=next}view.user.name=name;addAudit("Administrator account details changed","Display name and login password updated");await persist();view.publishError="";view.publishSuccess="Administrator name and password updated successfully. Use AD with your new password at the next login.";render()});
+ $("admin-reset-form")?.addEventListener("submit",async e=>{e.preventDefault();if(view.user?.role!=="admin")return;const id=$("reset-account").value,u=state.users[id];if(!u||u.role==="admin"){view.publishError="Choose a valid student, teacher or school-head account.";render();return}if(!u.email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)){view.publishError="This account has no valid registered email. Update the account email before resetting its password.";render();return}const endpoint=storageGet("bosec_email_function_url");if(!endpoint){view.publishError="Email delivery is not active yet. Configure and deploy the secure Firebase email function first. No password has been changed.";render();return}view.publishError="The email backend URL is saved, but secure administrator authentication is not yet connected to this portal. No password has been changed.";render()});
+ $("save-email-function-url")?.addEventListener("click",()=>{const value=$("email-function-url")?.value.trim()||"";if(value&&!/^https:\/\//i.test(value)){view.publishError="Enter a valid HTTPS function URL.";render();return}storageSet("bosec_email_function_url",value);view.publishError="";view.publishSuccess="Email function URL saved on this device. Real delivery remains inactive until the secure backend and administrator authentication are connected.";render()});
+ $("bulk-promotion-form")?.addEventListener("submit",async e=>{
+  e.preventDefault();
+  if(view.user?.role!=="admin")return;
+  const from=$("promotion-from").value,programme=$("promotion-programme").value,year=$("promotion-year").value.trim();
+  const to=from==="SHS 1"?"SHS 2":from==="SHS 2"?"SHS 3":"Completed";
+  const group=Object.values(state.users).filter(u=>u.role==="student"&&!u.graduated&&(u.shsClass||"SHS 1")===from&&(programme==="All"||(u.programme||"General Arts")===programme));
+  if(!year){view.publishError="Enter the academic year completed.";render();return}
+  if(!group.length){view.publishError="No active students match that class and programme.";render();return}
+  if(!confirm(`Promote ${group.length} student(s) from ${from} to ${to} for academic year ${year}? Previous academic records will be preserved.`))return;
+  const date=new Date().toLocaleString();
+  group.forEach(u=>{const previous=u.shsClass||"SHS 1";if(to==="Completed"){u.graduated=true;u.completionDate=new Date().toISOString();u.shsClass="SHS 3";}else{u.shsClass=to;u.graduated=false;u.completionDate=null;}u.lastPromotedAt=new Date().toISOString();state.promotionHistory.push({id:"pr_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),studentId:u.id,studentName:u.name,from:previous,to,academicYear:year,date,action:"Bulk promotion"});});
+  addAudit("Bulk student promotion",`${group.length} student(s): ${from} to ${to}; ${year}; ${programme}`);
+  await persist();view.publishError="";view.publishSuccess=`Successfully promoted ${group.length} student(s) to ${to}. Their previous records were retained.`;render();
+ });
+ $("individual-promotion-form")?.addEventListener("submit",async e=>{
+  e.preventDefault();if(view.user?.role!=="admin")return;
+  const id=$("promotion-student").value,u=state.users[id],target=$("individual-target").value,year=$("individual-year").value.trim();
+  if(!u||u.role!=="student"){view.publishError="Choose a valid student account.";render();return}
+  if(!year){view.publishError="Enter the academic year.";render();return}
+  const from=u.graduated?"Completed":(u.shsClass||"SHS 1");
+  if(from===target){view.publishError="The student is already at that level/status.";render();return}
+  if(!confirm(`Change ${u.name} from ${from} to ${target}? Existing academic records will be preserved.`))return;
+  if(target==="Completed"){u.graduated=true;u.completionDate=new Date().toISOString();u.shsClass="SHS 3";}else{u.graduated=false;u.shsClass=target;u.completionDate=null;}
+  state.promotionHistory.push({id:"pr_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),studentId:u.id,studentName:u.name,from,to:target,academicYear:year,date:new Date().toLocaleString(),action:"Individual update"});
+  addAudit("Individual student promotion",`${u.name}: ${from} to ${target}; ${year}`);await persist();view.publishError="";view.publishSuccess=`${u.name}'s profile has been updated to ${target}.`;render();
+ });
+
+ $('leader-create-form')?.addEventListener('submit',async e=>{e.preventDefault();if(view.user?.role!=='admin')return;const parsed=normalizeFullName($('leader-name').value),pin=$('leader-pin').value,email=String($('leader-email')?.value||'').trim().toLowerCase(),role=$('leader-role').value,department=$('leader-department').value.trim();if(!parsed.ok){view.publishError=parsed.error;render();return}if(!isLeadershipRole(role)){view.publishError='Choose a valid leadership position.';render();return}if(role==='hod'&&!department){view.publishError='Enter the department for the Head of Department.';render();return}if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){view.publishError='Enter a valid email address for this account.';render();return}if(!validPin(pin,'teacher')){view.publishError='Temporary password must be T followed by seven digits.';render();return}if(findAccountByName(parsed.name)){view.publishError='An account with this name already exists.';render();return}state.users[parsed.name]={id:parsed.name,role,name:parsed.name,pin,email,department:role==='hod'?department:'',mustChangePassword:true,createdAt:new Date().toISOString()};addAudit('Leadership account created',`${leadershipRoleLabel(role)}: ${parsed.name}${department?' · '+department:''}`);await persist();view.publishError='';view.publishSuccess=`${leadershipRoleLabel(role)} account created. Give the temporary password to the account holder.`;render()});
+ $('semester-create-form')?.addEventListener('submit',async e=>{e.preventDefault();if(view.user?.role!=='admin')return;const academicYear=$('res-year').value.trim(),semester=$('res-sem').value,shsClass=$('res-class').value,programme=$('res-programme').value;if(!academicYear)return;if(state.publishedSemesters.some(x=>x.academicYear===academicYear&&x.semester===semester&&x.shsClass===shsClass&&x.programme===programme)){view.publishError='This semester session already exists.';render();return}const id='sem_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);state.publishedSemesters.push({id,academicYear,semester,shsClass,programme,published:false,createdAt:new Date().toISOString()});addAudit('Semester result session created',`${academicYear} · ${semester} · ${shsClass} · ${programme}`);await persist();view.publishError='';view.publishSuccess='Semester session created. Add each student subject result before publishing.';render()});
+ $('semester-entry-form')?.addEventListener('submit',async e=>{e.preventDefault();if(view.user?.role!=='admin')return;const sem=state.publishedSemesters.find(x=>x.id===$('entry-semester').value),student=state.users[$('entry-student').value],subject=$('entry-subject').value,ca=Number($('entry-ca').value),exam=Number($('entry-exam').value);if(!sem||!student||student.role!=='student'||student.programme!==sem.programme){view.publishError='Choose a student in the selected programme. The semester session records the historical SHS level.';render();return}if(!subjectsForProgramme(sem.programme,sem.shsClass).includes(subject)){view.publishError='Choose a subject assigned to this programme and SHS level.';render();return}if(!Number.isFinite(ca)||!Number.isFinite(exam)||ca<0||ca>100||exam<0||exam>100){view.publishError='CA and examination scores must each be between 0 and 100.';render();return}if(state.semesterResults.some(r=>r.semesterId===sem.id&&r.studentId===student.id&&r.subject===subject)){view.publishError='A result for this student and subject already exists in this semester.';render();return}const total=ca*.30+exam*.70,g=gradeFor(total);state.semesterResults.push({id:'sr_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),semesterId:sem.id,studentId:student.id,studentName:student.name,shsClass:sem.shsClass,programme:sem.programme,academicYear:sem.academicYear,semester:sem.semester,subject,caScore:ca,examScore:exam,totalScore:total,grade:g.grade,gradePoint:g.point});addAudit('Semester subject result entered',`${student.name} · ${subject} · ${total.toFixed(1)} · ${g.grade}`);await persist();view.publishError='';view.publishSuccess=`Saved ${subject}: ${total.toFixed(1)}% (${g.grade}).`;render()});
+ document.querySelectorAll('[data-publish-semester]').forEach(b=>b.addEventListener('click',async()=>{const sem=state.publishedSemesters.find(x=>x.id===b.dataset.publishSemester);if(!sem||view.user?.role!=='admin')return;const rows=state.semesterResults.filter(r=>r.semesterId===sem.id);if(!rows.length){alert('Add student results before publishing.');return}if(!confirm(`Publish ${sem.semester} ${sem.academicYear} results for ${sem.shsClass} ${sem.programme}? Students will be able to download their reports.`))return;sem.published=true;sem.publishedAt=new Date().toISOString();addAudit('Semester results published',`${sem.academicYear} · ${sem.semester} · ${sem.shsClass} · ${sem.programme}`);await persist();render()}));
+ document.querySelectorAll('[data-export-semester]').forEach(b=>b.addEventListener('click',()=>{const sem=state.publishedSemesters.find(x=>x.id===b.dataset.exportSemester);if(!sem)return;const rows=state.semesterResults.filter(r=>r.semesterId===sem.id);const csv=[['Student','Student ID','Programme','Level','Subject','CA %','Exam %','Total','Grade','Grade Point'],...rows.map(r=>[r.studentName,r.studentId,r.programme,r.shsClass,r.subject,r.caScore,r.examScore,r.totalScore.toFixed(1),r.grade,r.gradePoint])].map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download=`${sem.academicYear}_${sem.semester}_${sem.shsClass}_${sem.programme}_results.csv`.replace(/\s+/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}));
+ document.querySelectorAll('[data-student-semester-pdf]').forEach(b=>b.addEventListener('click',()=>{const sem=state.publishedSemesters.find(x=>x.id===b.dataset.studentSemesterPdf&&x.published);if(!sem)return;downloadSimplePdf(`${sem.academicYear}_${sem.semester}_report.pdf`, 'STUDENT SEMESTER REPORT', transcriptLines(view.user,[sem]))}));
+ $('student-full-transcript')?.addEventListener('click',()=>{const student=state.users[view.user.id]||view.user;const sessions=(state.publishedSemesters||[]).filter(x=>x.published&&(state.semesterResults||[]).some(r=>r.semesterId===x.id&&r.studentId===student.id));if(sessions.length)downloadSimplePdf('complete_student_transcript.pdf','COMPLETE ACADEMIC TRANSCRIPT',transcriptLines(student,sessions))});
+ $('meeting-form')?.addEventListener('submit',async e=>{e.preventDefault();const item={id:'meet_'+Date.now(),title:$('meeting-title').value.trim(),when:$('meeting-date').value,place:$('meeting-place').value.trim(),agenda:$('meeting-agenda').value.trim(),createdBy:view.user.id};state.meetings.unshift(item);state.announcements.unshift({id:'ann_'+Date.now(),title:'Teachers meeting: '+item.title,message:`Date/time: ${item.when}\nVenue/link: ${item.place}\nAgenda: ${item.agenda}`,audience:'staff',createdBy:view.user.id,createdAt:new Date().toLocaleString()});addAudit('Teachers meeting invitation sent',item.title);await persist();view.publishSuccess='Meeting invitation sent to teachers.';render()});
+ $('staff-announcement-form')?.addEventListener('submit',async e=>{e.preventDefault();state.announcements.unshift({id:'ann_'+Date.now(),title:$('staff-ann-title').value.trim(),message:$('staff-ann-message').value.trim(),audience:'staff',createdBy:view.user.id,createdAt:new Date().toLocaleString()});addAudit('Staff announcement published',$('staff-ann-title').value.trim());await persist();render()});
+ $('admin-all-assessments-export')?.addEventListener('click',()=>{const rows=[['Student','Student ID','Level','Programme','Subject','Assessment','Section','Score','Total','Date'],...state.submissions.map(r=>{const u=state.users[r.studentId]||{};return [u.name||r.studentId,r.studentId,r.shsClass,u.programme||'',r.subject,r.taskTitle,r.section,r.score,r.total,r.submittedAt]})];const csv=rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='all_assessment_records.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+ $('leadership-export')?.addEventListener('click',()=>{const rows=[['Student','Student ID','Level','Programme','Assessment','Subject','Score','Total','Date'],...state.submissions.map(s=>{const u=state.users[s.studentId]||{};return [u.name||s.studentId,s.studentId,s.shsClass,u.programme||'',s.taskTitle,s.subject,s.score,s.total,s.submittedAt]})];const csv=rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='all_student_academic_records.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+ $("audit-search")?.addEventListener("input",e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll(".audit-row").forEach(row=>{row.style.display=row.dataset.search.includes(q)?"":"none"})});
+ $("audit-export")?.addEventListener("click",()=>{const rows=[["Date & time","Performed by","Activity","Details"],...(state.auditLogs||[]).map(l=>[l.at,l.actor,l.action,l.details])];const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");const url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="portal_audit_log.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+ $("backup-download")?.addEventListener("click",downloadPortalBackup);
+ $("backup-file")?.addEventListener("change",e=>restorePortalBackup(e.target.files?.[0]));
+ document.querySelectorAll("[data-attendance]").forEach(b=>b.addEventListener("click",async()=>{const c=(state.virtualClasses||[]).find(x=>x.id===b.dataset.classId);if(!c||c.teacherId!==view.user.id)return;if(!c.attendance)c.attendance={};c.attendance[b.dataset.studentId]=b.dataset.attendance==="present"?"Present":"Absent";addAudit("Class attendance recorded",`${c.title} · ${b.dataset.studentId} · ${c.attendance[b.dataset.studentId]}`);await persist();render()}));
+ $("account-search")?.addEventListener("input",e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll(".managed-account").forEach(row=>{row.style.display=row.dataset.search.includes(q)?"flex":"none"})});
+ document.querySelectorAll("[data-account-action]").forEach(b=>b.addEventListener("click",async()=>{const id=b.dataset.accountId,u=state.users[id],action=b.dataset.accountAction;if(!u||u.role==='admin')return;if(action==="delete"){if(!confirm(`Permanently delete the login account for ${u.name}? Historical assessment records will be kept.`))return;delete state.users[id];addAudit("Account deleted",`${u.role}: ${u.name}`);await persist();view.publishError="";view.publishSuccess=`The account for ${u.name} was deleted. Historical assessment records were retained.`;render();return}if(action==="suspend"){if(!confirm(`Suspend ${u.name}'s account? They will not be able to log in.`))return;u.suspended=true}else if(action==="activate"){u.suspended=false}addAudit(action==="suspend"?"Account suspended":"Account activated",`${u.role}: ${u.name}`);await persist();view.publishError="";view.publishSuccess=`${u.name}'s account is now ${u.suspended?"suspended":"active"}.`;render()}));
+ $("forgot-password")?.addEventListener("click",showPasswordHelp);
+ $("login-password")?.addEventListener("input",()=>{});
+ function refreshTeacherSubjectSelect(prefix){const programme=$(prefix+"-programme")?.value||"",shsClass=$(prefix+"-class")?.value||"SHS 1",select=$(prefix+"-subject");if(!select)return;const options=teacherSubjectOptions(programme,view.user,shsClass);select.innerHTML=options.map(x=>`<option>${safeText(x)}</option>`).join("");if(!options.length)select.innerHTML='<option value="">No assigned subjects for this class</option>';}
+ ["task","vc"].forEach(prefix=>{[prefix+"-programme",prefix+"-class"].forEach(id=>$(id)?.addEventListener("change",()=>refreshTeacherSubjectSelect(prefix)));});
+ $("student-photo")?.addEventListener("change",e=>{const file=e.target.files?.[0],preview=$("student-photo-preview");if(!preview)return;if(!file){preview.classList.add("hidden");preview.innerHTML="";return}if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>5*1024*1024){e.target.value="";preview.classList.remove("hidden");preview.innerHTML=`<div class="alert error">Choose a JPG, PNG or WebP image smaller than 5 MB.</div>`;return}const url=URL.createObjectURL(file);preview.classList.remove("hidden");preview.innerHTML=`<img src="${url}" alt="Passport photo preview" style="width:112px;height:132px;object-fit:cover;border:2px solid var(--border);border-radius:8px"><p class="muted">Check that the background is plain red or white before creating your account.</p>`;});
+ $("login-username")?.addEventListener("input",()=>{});
+ document.querySelectorAll("[data-ttab]").forEach(b=>b.addEventListener("click",async()=>{view.teacherTab=b.dataset.ttab;view.publishError="";view.publishSuccess="";view.pinError="";view.pinSuccess="";render()}));
+ $("publish-form")?.addEventListener("submit",publish);
+ $("announcement-form")?.addEventListener("submit",publishAnnouncement);
+ $("virtual-class-form")?.addEventListener("submit",async e=>{
+    e.preventDefault();
+    const title=$("vc-title").value.trim(),subject=$("vc-subject").value,programme=$("vc-programme").value,shsClass=$("vc-class").value;
+    const startsAt=$("vc-start").value,durationMinutes=Number($("vc-duration").value),meetingUrl=$("vc-link").value.trim();
+    const description=$("vc-description").value.trim(),startDate=new Date(startsAt);
+    let parsedUrl=null;if(meetingUrl){try{parsedUrl=new URL(meetingUrl)}catch(_){view.publishError="Enter a valid external meeting URL or leave it blank to use the built-in room.";render();return}if(parsedUrl.protocol!=="https:"){view.publishError="For safety, an external meeting link must start with https://.";render();return}}
+    if(!title||!startsAt||!Number.isFinite(startDate.getTime())||startDate.getTime()<Date.now()-60000){view.publishError="Enter a valid future date and start time.";render();return}
+    if(!teacherSubjectOptions(programme,view.user,shsClass).includes(subject)){view.publishError="You can schedule classes only for subjects assigned to your teacher account.";render();return}
+    if(!Number.isInteger(durationMinutes)||durationMinutes<15||durationMinutes>300){view.publishError="Class duration must be between 15 and 300 minutes.";render();return}
+    const roomId="CL"+Math.random().toString(36).slice(2,8).toUpperCase();
+    const item={id:"vc_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),title,subject,programme,shsClass,startsAt:startDate.toISOString(),durationMinutes,meetingUrl:parsedUrl?parsedUrl.href:"",roomId,description,teacherId:view.user.id,createdAt:new Date().toISOString()};
+    if(!Array.isArray(state.virtualClasses))state.virtualClasses=[];
+    if(!Array.isArray(state.meetings))state.meetings=[];
+    state.meetings.unshift({id:"lesson_"+item.id,roomId,title,when:item.startsAt,audience:shsClass,duration:durationMinutes,agenda:description||`${subject} lesson`,createdBy:view.user.id,createdAt:item.createdAt,virtualClassId:item.id});
+    state.virtualClasses.unshift(item);addAudit("Virtual class scheduled",`${title} · ${subject} · ${shsClass} · ${startDate.toLocaleString()}`);
+    await persist();view.publishError="";view.publishSuccess="Online class and built-in meeting room scheduled. Students in the selected class can join directly from their portal.";render();
+  });
+  document.querySelectorAll("[data-delete-vclass]").forEach(b=>b.addEventListener("click",async()=>{
+    const item=(state.virtualClasses||[]).find(c=>c.id===b.dataset.deleteVclass);
+    if(!item||item.teacherId!==view.user.id)return;
+    if(!confirm(`Cancel the online class "${item.title}"?`))return;
+    state.virtualClasses=state.virtualClasses.filter(c=>c.id!==item.id);
+    if(item.roomId)state.meetings=(state.meetings||[]).filter(m=>m.roomId!==item.roomId);
+    addAudit("Virtual class cancelled",item.title);await persist();render();
+  }));
+  $("calendar-form")?.addEventListener("submit",async e=>{e.preventDefault();const title=$("calendar-title").value.trim(),eventDate=$("calendar-date").value,description=$("calendar-description").value.trim(),type=$("calendar-type").value,shsClass=$("calendar-class").value;if(!title||!eventDate||!description){view.publishError="Complete all calendar event fields.";render();return}const event={id:"evt_"+Date.now()+"_"+Math.random().toString(36).slice(2,8),title,eventDate,description,type,shsClass,createdBy:view.user.id,createdAt:new Date().toLocaleString()};state.calendarEvents.unshift(event);addAudit("Calendar event published",`${title} · ${eventDate} · ${shsClass}`);await persist();view.publishError="";view.publishSuccess="Calendar event published successfully.";render()});
+ document.querySelectorAll("[data-delete-event]").forEach(b=>b.addEventListener("click",async()=>{const ev=state.calendarEvents.find(x=>x.id===b.dataset.deleteEvent);if(!ev||(view.user.role!=="admin"&&ev.createdBy!==view.user.id))return;if(!confirm(`Delete calendar event: ${ev.title}?`))return;state.calendarEvents=state.calendarEvents.filter(x=>x.id!==ev.id);addAudit("Calendar event deleted",ev.title);await persist();render()}));
+ document.querySelectorAll("[data-archive-announcement]").forEach(b=>b.addEventListener("click",async()=>{const item=state.announcements.find(a=>a.id===b.dataset.archiveAnnouncement);if(!item||item.createdBy!==view.user?.id)return;if(!confirm("Archive this announcement? It will no longer appear as a current student notification."))return;item.archivedAt=new Date().toLocaleString();addAudit("Announcement archived",item.title);await persist();render()}));
+ document.querySelectorAll("[data-restore-announcement]").forEach(b=>b.addEventListener("click",async()=>{const item=state.announcements.find(a=>a.id===b.dataset.restoreAnnouncement);if(!item||item.createdBy!==view.user?.id)return;delete item.archivedAt;addAudit("Announcement restored",item.title);await persist();render()}));
+ document.querySelectorAll("[data-read-announcement]").forEach(b=>b.addEventListener("click",async()=>{const item=state.announcements.find(a=>a.id===b.dataset.readAnnouncement);if(!item||item.audience!=="staff"||item.createdBy===view.user?.id||view.user?.role!=="teacher")return;if(!Array.isArray(item.readBy))item.readBy=[];if(!item.readBy.includes(view.user.id))item.readBy.push(view.user.id);addAudit("Leadership announcement marked as read",item.title);await persist();render()}));
+ document.querySelectorAll("[data-delete-announcement]").forEach(b=>b.addEventListener("click",async()=>{const target=state.announcements.find(a=>a.id===b.dataset.deleteAnnouncement);if(!target|| (view.user?.role==="teacher"&&target.createdBy!==view.user.id))return;if(!confirm("Delete this announcement?"))return;state.announcements=state.announcements.filter(a=>a.id!==b.dataset.deleteAnnouncement);addAudit("Announcement deleted",target.title);await persist();render()}));
+ $("teacher-subjects-form")?.addEventListener("submit",async e=>{e.preventDefault();const selected=[...document.querySelectorAll('input[name="teacher-subject"]:checked')].map(x=>x.value).filter(x=>allSubjects().includes(x));if(!selected.length){view.publishError="Select at least one subject you teach.";view.publishSuccess="";render();return}const account=state.users[view.user.id];if(!account||account.role!=="teacher")return;account.subjects=selected;view.user.subjects=selected;addAudit("Teacher subjects updated",`${account.name}: ${selected.join(", ")}`);await persist();view.publishError="";view.publishSuccess="Your teaching subjects have been saved.";render()});
+ ["register-custom","profile-custom"].forEach(prefix=>$(prefix+"-add")?.addEventListener("click",async()=>{
+  const name=$(prefix+"-name").value.trim().replace(/\s+/g," "),programme=$(prefix+"-programme").value;
+  if(name.length<2||name.length>60||/[<>]/.test(name)){const msg="Enter a subject name between 2 and 60 characters.";if(prefix==="profile-custom"){view.publishError=msg;render()}else{view.error=msg;render()}return}
+  let existing=customSubjects().find(x=>x.name.toLowerCase()===name.toLowerCase()&&x.programme===programme);
+  if(!existing){existing={name,programme,createdBy:view.user?.id||"New teacher registration",createdAt:new Date().toISOString()};state.customSubjects.push(existing)}
+  if(prefix==="profile-custom"){
+   const account=state.users[view.user.id];if(!account||account.role!=="teacher")return;
+   account.subjects=[...new Set([...(account.subjects||[]),name])];view.user.subjects=account.subjects;
+   addAudit("Custom teaching subject added",`${account.name}: ${name} (${programme})`);await persist();view.publishError="";view.publishSuccess=`${name} has been added to your subjects and ${programme}.`;render();
+  }else{const checkbox=[...document.querySelectorAll('input[name="teacher-subject"]')].find(x=>x.value===name);if(checkbox)checkbox.checked=true;view.error=`${name} added. Tick it below to include it in your account.`;render()}
+ }));
+ $("teacher-create")?.addEventListener("submit",async e=>{e.preventDefault();const parsed=normalizeFullName($("new-teacher").value),pin=$("teacher-pin").value,email=String($("new-teacher-email")?.value||"").trim().toLowerCase();if(!parsed.ok){view.publishError=parsed.error;render();return}if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){view.publishError="Enter a valid teacher email address.";render();return}if(!validPin(pin,"teacher")){view.publishError="Teacher password must be T followed by seven digits.";render();return}if(findAccountByName(parsed.name)){view.publishError="An account with this name already exists.";render();return}const subjects=[...document.querySelectorAll('input[name="teacher-subject"]:checked')].map(x=>x.value).filter(x=>allSubjects().includes(x));if(!subjects.length){view.publishError="Select at least one subject for this teacher.";render();return}state.users[parsed.id]={id:parsed.id,role:"teacher",name:parsed.name,pin,email,subjects,createdAt:new Date().toISOString()};addAudit("Teacher account created",parsed.name);await persist();view.publishError="";view.publishSuccess="Teacher account created successfully.";render()});
+ document.querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",async()=>{if(!confirm("Delete this task? Existing submissions will be retained."))return;const removed=state.tasks.find(t=>t.id===b.dataset.delete);state.tasks=state.tasks.filter(t=>t.id!==b.dataset.delete);addAudit("Assessment deleted",removed?.title||b.dataset.delete);await persist();render()}));
+ $("export")?.addEventListener("click",exportCsv);
+ $("pin-change")?.addEventListener("submit",async e=>{e.preventDefault();const u=state.users[view.user.id],old=$("old-pin").value,n=$("new-pin").value,c=$("new-confirm").value;if(!u||u.pin!==old)view.pinError="Current password is incorrect.";else if(!validPin(n,u.role))view.pinError=u.role==="student"?"Student password must be S followed by seven digits.":"Teacher password must be T followed by seven digits.";else if(n!==c)view.pinError="New password confirmation does not match.";else{u.pin=n;addAudit("Password changed by user",u.id);await persist();view.pinError="";view.pinSuccess="Password updated successfully."}render()});
+ document.querySelectorAll("[data-student-page]").forEach(b=>b.addEventListener("click",()=>{view.studentPage=b.dataset.studentPage;view.notice="";render()}));
+ document.querySelectorAll("[data-student-back]").forEach(b=>b.addEventListener("click",()=>{view.studentPage="dashboard";view.notice="";render()}));
+ document.querySelectorAll("[data-stab]").forEach(b=>b.addEventListener("click",async()=>{view.studentSection=b.dataset.stab;view.notice="";render()}));
+ $("subject-switch")?.addEventListener("change",e=>{view.studentSubject=e.target.value;render()});
+ document.querySelectorAll("[data-start]").forEach(b=>b.addEventListener("click",()=>startTask(b.dataset.start)));
+ $("attempt-form")?.addEventListener("change",e=>{if(e.target.matches('input[type=radio]')&&view.attempt){const n=Number(e.target.name.slice(1));view.attempt.answers[n]=e.target.value;saveActiveAttempt()}});
+ $("attempt-form")?.addEventListener("submit",e=>{e.preventDefault();submitAttempt(false)});
+ $("result-back")?.addEventListener("click",()=>{view.result=null;render()});
+}
+// Assessment deterrents: browser-level only; a student can still leave the browser or use another device.
+document.addEventListener("contextmenu",e=>{if(view.attempt)e.preventDefault()});
+document.addEventListener("copy",e=>{if(view.attempt)e.preventDefault()});
+document.addEventListener("cut",e=>{if(view.attempt)e.preventDefault()});
+document.addEventListener("paste",e=>{if(view.attempt)e.preventDefault()});
+document.addEventListener("selectstart",e=>{if(view.attempt)e.preventDefault()});
+document.addEventListener("keydown",e=>{
+ if(!view.attempt)return;
+ const key=e.key.toLowerCase();
+ if((e.ctrlKey||e.metaKey)&&["c","x","v","u","s","p"].includes(key)){e.preventDefault();e.stopPropagation()}
+ if(e.key==="F12"||(e.ctrlKey&&e.shiftKey&&["i","j","c"].includes(key))){e.preventDefault();e.stopPropagation()}
+});
+document.addEventListener("visibilitychange",()=>{
+ if(view.attempt&&document.hidden){
+  saveActiveAttempt();
+  addAudit("Assessment page left or hidden",`${view.user?.id||"Student"} · ${view.attempt.taskId}`);
+  saveLocal();
+ }
+});
+window.addEventListener("blur",()=>{if(view.attempt){saveActiveAttempt();}});
+window.addEventListener("beforeunload",e=>{
+ if(view.attempt){saveActiveAttempt();e.preventDefault();e.returnValue="Your assessment is still in progress. Leaving may interrupt your work.";return e.returnValue;}
+ clearTimer();stopCloudPolling();
+});
+
+render();
+if(dbUrl){pullCloud(true).then(ok=>{if(ok)startCloudPolling()});}
+
+</script></main></body></html>
